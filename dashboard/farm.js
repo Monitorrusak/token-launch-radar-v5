@@ -9,7 +9,7 @@ const FARM_KINDS = [   // [category, what to do, transactions, minutes, holding 
   [/^Lending/, "supply USDC to {n}'s biggest market, borrow 30% against it once (health factor over 2.5)", 3, 25, .003, 'borrow cost over the supply yield', 'bad debt from an oracle misprice'],
   [/CDP/, "lock collateral in {n}, mint its stablecoin under 40% of the limit, save it in its pool, repay at exit", 4, 30, .003, 'stability fees', 'a stablecoin depeg'],
   [/Dex|Liquidity Man|Launchpad/, "add liquidity to {n}'s deepest stable pair, swap through it twice", 3, 20, .005, 'slippage and impermanent loss', 'a pool exploit'],
-  [/Derivatives|Options|Prediction|OTC/, 'post USDC margin on {n}, place two small limit orders a week at 2x or less', 3, 25, .005, 'trading fees', 'a liquidation or oracle failure', 1],
+  [/Derivatives|Options|Prediction|OTC/, 'post USDC margin on {n}, place two small orders a week in its most liquid market at 2x or less', 3, 25, .005, 'trading fees', 'a liquidation or oracle failure', 1],
   [/RWA|CeDeFi/, "finish {n}'s KYC, subscribe the minimum to its flagship fund", 2, 45, .002, 'fund fees over the T-bill', 'an issuer or redemption gate'],
   [/taking|Collateral M|Governance|Insurance|BTC/, 'deposit the accepted asset into {n}, delegate it to one active operator', 2, 20, .002, 'operator fees', 'slashing or an unbonding queue'],
   [/^Chain$|Privacy|Payments|Card|Cross Chain/, 'fund a {n} wallet or account (bridge in if needed), use five of its apps or payment rails once each', 5, 35, .005, 'bridge and transfer fees', 'a bridge exploit, halted chain or frozen account', 1],
@@ -58,6 +58,6 @@ function costFarm(p, v, sc) {
 const farmRow = (r, run, sc) => { const f = costFarm(r.p, r, { ...sc, asOf: run.asOf }); return { farm: f.farm, farm_steps: f.steps }; };
 function farmSection(rows) {
   const count = (of) => { const c = { FARM: 0, MARGINAL: 0, SKIP: 0 }; for (const r of rows) c[of(r)]++; return c; }, qs = [0, 0.1, 0.5, 0.9, 1], at = (of) => qs.map((q) => round(quantile(rows.map(of), q), 1));
-  return { calls: count((r) => r.farm.call), best_calls: count((r) => r.farm.best.call), per_hour_quantiles: qs, per_hour_at_deposit: at((r) => r.farm.net_per_hour), per_hour_at_best: at((r) => r.farm.best.net_per_hour),
+  return { calls: count((r) => r.farm.call), best_calls: count((r) => r.farm.best.call), loss_at_any_size: rows.filter((r) => r.farm.drop_usd <= r.farm.hold_usd + r.farm.risk_usd).length, per_hour_quantiles: qs, per_hour_at_deposit: at((r) => r.farm.net_per_hour), per_hour_at_best: at((r) => r.farm.best.net_per_hour),
     tiers: FARM_TIERS, shares: FARM_SHARES, cap_share: FARM_CAP, cover_min: FARM_COVER, vest: FARM_VEST, risk_tiers: FARM_RISK };
 }
