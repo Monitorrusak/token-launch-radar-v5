@@ -20,17 +20,16 @@ const VALUE_TERMS = [
 const valueNoise = (salt) => ({ key: 'noise', label: 'Placebo (hashed key)', columns: (f) => [seeded([...(f.key || '')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), salt))() - 0.5] });
 const valueTarget = (f) => Math.log(f.mcap) - Math.log(f.tvl);
 const fitValue = (items, terms, cats) => { const d = designFor(terms, cats); return { d, b: fitHuberRidge(items.map(d.row), items.map(valueTarget), d.penalty) }; };
-const carryFactor = (growth) => (1 + (clamp(growth, -25, 25) / 100) * 0.5) ** 4;  // 4 weeks at half the 7-day pace
-const valueCarried = (f) => ({ ...f, tvl: f.tvl * carryFactor(f.growth) });
+// The carry: TVL four weeks on at half its 7-day pace (pace clamped to +-25%).
+const valueCarried = (f) => ({ ...f, tvl: f.tvl * (1 + (clamp(f.growth, -25, 25) / 100) * 0.5) ** 4 });
 const valueMiss = (fit, f) => valueTarget(f) - dot(fit.d.row(f), fit.b);
 const valueGain = (a, b) => [a.cv - b.cv, a.wf - b.wf];
 const valueX = (x) => round(Math.exp(x), 3), valueKeys = (run) => run.kept.map((t) => t.key);
 
-const testValueTerms = (fams, terms, cats) => heldOut(fams, fams.length, (tr) => fitValue(tr, terms, cats), valueMiss, Math.abs);
 /** Forward selection in a fixed order, then the carry; a gain must also beat the best of PLACEBOS noise columns. */
 function valueChoose(fams, cats) {
   let n = 0, kept = [], nz = null;
-  const test = (t, f = fams) => (n++, testValueTerms(f, t, cats)), flat = test([]), verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(Math.exp(t.cv), 4), wf: round(Math.exp(t.wf), 4) });
+  const test = (t, f = fams) => (n++, heldOut(f, f.length, (tr) => fitValue(tr, t, cats), valueMiss, Math.abs)), flat = test([]), verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(Math.exp(t.cv), 4), wf: round(Math.exp(t.wf), 4) });
   const table = [verdict('flat', null, true, flat)]; let now = flat;
   const noise = () => { if (!nz) { const g = Array.from({ length: PLACEBOS }, (_, j) => valueGain(now, test([...kept, valueNoise(j)]))); nz = [0, 1].map((i) => Math.max(...g.map((x) => x[i]))); } return nz; };
   const step = (key, label, trial) => { const gain = valueGain(now, trial), ok = gain[0] > 0 && gain[1] > 0 && gain[0] > noise()[0] && gain[1] > noise()[1];
