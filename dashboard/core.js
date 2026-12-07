@@ -72,9 +72,9 @@ function heldOut(items, k, fit, miss, loss) {
   for (let s = start; s < n; s += step) forward.push({ train: oldest.slice(0, s), test: oldest.slice(s, s + step) });
   const go = (folds) => { const misses = [];
     for (const { train, test } of folds) { const m = fit(train.map((i) => items[i])); for (const i of test) misses.push(miss(m, items[i])); }
-    return { loss: mean(misses.map(loss)), misses }; };
-  const cv = go(kFold), wf = go(forward);
-  return { cv: cv.loss, wf: wf.loss, misses: cv.misses, wfMisses: wf.misses };
+    return [mean(misses.map(loss)), misses]; };
+  const [[cv, misses], [wf, wfMisses]] = [kFold, forward].map(go);
+  return { cv, wf, misses, wfMisses };
 }
 
 /** Forward selection in a fixed order: a term stays only if both held-out misses fall; every verdict goes in the table. */
