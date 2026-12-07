@@ -36,10 +36,11 @@ const firstWord = (name) => (name.toLowerCase().match(/[a-z0-9]+/) || [''])[0];
 function groupTradedTokens(snap) {
   const bySymbol = new Map(), families = [];
   for (const p of snap.protocols) if (recordsToken(p)) bySymbol.set(ledgerKey(p), [...(bySymbol.get(ledgerKey(p)) || []), p]);
-  for (const [key, members] of [...bySymbol].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+  for (const [key, all] of [...bySymbol].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const members = all.filter((p) => !SET_ASIDE.includes(p.category));   // bridge, staking and exchange products add no TVL; a versioned name is still the protocol
+    if (!members.length) continue;
     const lead = ledgerLead(members), dated = members.map((p) => p.listed_at).filter(Boolean).sort(), withChange = members.filter((p) => p.change_7d !== null);
-    if (setAsideReason(lead)) continue;                         // a wrapped, staked or bridged product is no comparable launch
-    families.push({ key, name: lead.name, category: lead.category || 'Other', members: members.length, tvl: ledgerTvl(members), mcap: Math.max(0, ...members.map((p) => p.mcap_usd || 0)),
+    families.push({ key, name: lead.name, category: lead.category || 'Other', members: members.length, tvl: ledgerTvl(members), mcap: Math.max(0, ...all.map((p) => p.mcap_usd || 0)),
       growth: withChange.length ? sum(withChange.map((p) => p.change_7d * p.tvl_usd)) / ledgerTvl(withChange) : 0, months: monthsWithoutToken({ listed_at: dated[0] }, snap.as_of),
       chains: new Set(members.flatMap((p) => p.chains)).size, leadWord: firstWord(lead.name) });
   }
