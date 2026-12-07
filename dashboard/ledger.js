@@ -2,7 +2,7 @@
 'use strict';
 
 const SET_ASIDE = ['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX'];
-const VERSION_MARK = /\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/, DERIVED_WORD = /\b(wrapped|staked|staking)\b/i, EXCHANGE_NAME = /^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)/i;
+const NAME_REASONS = [[/\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/, 'Versioned name'], [/\b(wrapped|staked|staking)\b/i, 'Wrapped or staked name'], [/^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)/i, 'Exchange product']];
 // id, label, rule[, regex on the set-aside reason]; lanes 0-2 are ranked, 3-5 hold a token, 6-9 are set aside
 const LEDGER_LANES = [
   ['watchlist', 'On the house watchlist', 'floor met, no token, rules passed'],
@@ -18,7 +18,7 @@ const LEDGER_LANES = [
 ];
 
 const hasToken = (p) => p.gecko_id !== null || p.symbol !== null;
-const setAsideReason = (p) => (SET_ASIDE.includes(p.category) ? p.category : VERSION_MARK.test(p.name) ? 'Versioned name' : DERIVED_WORD.test(p.name) ? 'Wrapped or staked name' : EXCHANGE_NAME.test(p.name) ? 'Exchange product' : null);
+const setAsideReason = (p) => (SET_ASIDE.includes(p.category) ? p.category : NAME_REASONS.find(([re]) => re.test(p.name))?.[1] ?? null);
 const monthsSince = (date, asOf) => (date ? round((Date.parse(asOf) - Date.parse(date)) / 864e5 / 30.44, 1) : null);
 function sortIntoBuckets(snap) {
   const listed = (p) => snap.watchlist.includes(p.slug), b = { traded: [], setAside: [], ranked: [] };
@@ -32,8 +32,7 @@ const tickerOf = (p) => p.symbol || p.gecko_id, tvlOf = (ps) => sum(ps.map((p) =
 const firstWord = (name) => name.toLowerCase().match(/[a-z0-9]+/)?.[0] ?? '';
 /** Protocols sharing a ticker are one token: TVL adds, the market cap is the token's. */
 function groupTradedTokens(snap) {
-  const bySymbol = new Map(), families = [];
-  for (const p of snap.protocols) if (hasToken(p)) bySymbol.set(tickerOf(p), [...(bySymbol.get(tickerOf(p)) || []), p]);
+  const families = [], bySymbol = Map.groupBy(snap.protocols.filter(hasToken), tickerOf);
   for (const [key, all] of [...bySymbol].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const members = all.filter((p) => !SET_ASIDE.includes(p.category));   // bridge, staking and exchange products add no TVL
     if (!members.length) continue;
@@ -69,7 +68,7 @@ function ledgerWatchCheck(snap) {
 }
 
 const ledgerRow = (r, run, [lane, lane_reason] = ledgerLane(r.p, run)) => ({ slug: r.p.slug, name: r.p.name, category: r.p.category || 'Other', chains: r.p.chains, tvl_usd: r.p.tvl_usd, change_7d: r.p.change_7d,
-  months_no_token: r.peer.months, watchlist: run.watch.has(r.p.slug), parented: r.parent, twin: r.twin ? r.twin.key : null, lane, lane_reason, thin: ledgerGap(r.p).length > 0 });
+  months_no_token: r.peer.months, watchlist: run.watch.has(r.p.slug), parented: r.parent, twin: r.twin?.key ?? null, lane, lane_reason, thin: ledgerGap(r.p).length > 0 });
 function ledgerSection(run, snap) {
   const B = run.buckets, n = snap.protocols.length, protocols = snap.protocols.map((p) => { const [lane, reason] = ledgerLane(p, run); return { slug: p.slug, name: p.name, lane, reason, tvl_usd: p.tvl_usd, category: p.category || 'Other' }; });
   const lanes = LEDGER_LANES.map(([id, label, rule]) => { const ps = protocols.filter((p) => p.lane === id); return { id, label, rule, count: ps.length, tvl_usd: tvlOf(ps) }; });
