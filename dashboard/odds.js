@@ -10,8 +10,6 @@ const ODDS_NOISE = { key: 'placebo', label: 'Placebo (noise)', columns: (f) => [
 const fitOdds = (items, terms, cats) => { const d = designFor(terms, cats); return { d, b: fitRidgeLogit(items.map(d.row), items.map((f) => f.y), d.penalty) }; };
 const oddsP = (m, f) => sigmoid(dot(m.d.row(f), m.b));
 
-// held-out Brier; predictions [p, y] kept for AUC, bins
-const oddsTest = (pop, terms, cats) => heldOut(pop, 10, (tr) => fitOdds(tr, terms, cats), (m, f) => [oddsP(m, f), f.y], (e) => (e[0] - e[1]) ** 2);
 // AUC and five equal bins: [mean predicted, share seen, n]
 function oddsProof(P) {
   const s = [...P].sort((a, b) => a[0] - b[0]), n = sum(s.map((e) => e[1]));
@@ -24,7 +22,9 @@ const oddsAt = (fit, peer) => { const at = (extra) => oddsP(fit, { ...peer, mont
   return { now, later, hazard: clamp((later - now) / (1 - now), 0.005, 0.6) }; };
 
 function oddsStage(pop) {
-  const cats = [...new Set(pop.map((f) => f.category))].sort(), run = chooseTerms([...ODDS_TERMS, ODDS_NOISE], (t) => oddsTest(pop, t, cats));
+  const cats = [...new Set(pop.map((f) => f.category))].sort();
+  // held-out Brier; the predictions [p, y] are kept for AUC and bins
+  const run = chooseTerms([...ODDS_TERMS, ODDS_NOISE], (terms) => heldOut(pop, 10, (tr) => fitOdds(tr, terms, cats), (m, f) => [oddsP(m, f), f.y], (e) => (e[0] - e[1]) ** 2));
   return { run, fit: fitOdds(pop, run.kept, cats), cats, pop };
 }
 function oddsRefit(O, resample) { const fit = fitOdds(resample(O.pop), O.run.kept, O.cats); return (peer) => oddsAt(fit, peer).hazard; }
