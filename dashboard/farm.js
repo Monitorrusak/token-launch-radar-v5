@@ -33,7 +33,7 @@ function costFarm(p, v, sc) {
     return { deposit: d, gross, slip, slice, hold, risk, drop, net, perHour, breakeven, cover, call: net > 0 && perHour >= FARM_PER_HOUR && cover >= FARM_COVER && chg > -20 ? 'FARM' : net > 0 ? 'MARGINAL' : 'SKIP' };
   };
   const tiers = FARM_TIERS.map((d) => econ(d, sc.share)), best = tiers.filter((t) => t.deposit <= Math.max(cap, FARM_TIERS[0])).reduce((b, t) => (t.perHour > b.perHour ? t : b)), grid = FARM_TIERS.map((d) => FARM_SHARES.map((s) => Math.round(econ(d, s).net)));
-  const { gross, slip, slice, hold, risk, drop, net, perHour, breakeven, cover, call } = econ(dep, sc.share), odds = P(v.odds), first = (8 - new Date(t0).getUTCDay()) % 7 || 7, day = (n) => new Date(t0 + (first + n) * 864e5).toISOString().slice(0, 10);
+  const { gross, slip, slice, hold, risk, drop, net, perHour, breakeven, cover, call } = econ(dep, sc.share), be = Math.min(breakeven, 9.99), odds = P(v.odds), first = (8 - new Date(t0).getUTCDay()) % 7 || 7, day = (n) => new Date(t0 + (first + n) * 864e5).toISOString().slice(0, 10);
   const end = Math.round(sc.months * 30.44), mid = Math.round(end / 2), floorShare = falling ? 0.75 : 0.6, floor = u(Math.round(p.tvl_usd * floorShare)), span = `${weeks} weeks`;
   const why = net > 0 ? '' : drop <= hold + risk ? ` The drop, ${P(drop / dep, 2)} of the deposit, is under holding plus loss, ${P((hold + risk) / dep, 2)}, at any size.` : ` Fees of ${u(fees)} exceed the drop here.`;
   const steps = [
@@ -42,15 +42,15 @@ function costFarm(p, v, sc) {
     ['Fund', fund, fundMin, bridged ? '~2 h' : '~1 h', `withdraw USDC from an exchange to ${bridged ? `Base (${u(wd)}), bridge to ${chain} (${u(3.5)})` : `${chain} (${u(wd)}${chains.length > 1 ? `, cheapest of ${chains.length}` : ''})`}, test with one ${u(gas)} transaction, keep a gas buffer.`],
     ['Position', position, actMin, actMin > 40 ? '1-3 days' : '1-2 h', `on ${chain}, ${action.replace('{n}', p.name)} (${txs} transactions at ${u(gas)}).`],
     ['Points', 0, 10, 'same day', `${young ? 'under 6 months old, so a points season is likely' : `${months === null ? 'undated' : months.toFixed(0) + ' months'}, no token`}: link the wallet on its points page and note the end date.`],
-    ['Weekly cadence', cadence, cadMin, span, `Mondays ${day(7)} to ${day(7 * (weeks - 1))}: ${weekly} min on TVL against the ${floor} floor; claim or compound every 30 days from ${day(30)} (${u(gas)} each).`],
+    ['Weekly cadence', cadence, cadMin, span, `Mondays ${day(7)} to ${day(7 * (weeks - 1))}: ${weekly} min on TVL against the ${floor} floor; claim or compound every 30 days (${u(gas)} each).`],
     ['Holding', hold, 0, span, `${dragWhat}, assumed ${P(drag)} a year${idle ? ` plus the ${P(sc.billRate, 0)} T-bill it forgoes` : ' (the position earns about the T-bill)'}.`],
     ['Risk cap', risk, 5, '5 min', `expected loss ${P(rate)} a year (${u(p.tvl_usd)} TVL${young ? ', under 6 months old' : ''}${falling ? ', falling' : ''}); failure mode: ${failure}. Cap ${K(dep)}, no leverage above 2x.`],
     ['Exit trigger', exit, 15, 'any day', `out if TVL falls below ${floor} (${P(floorShare, 0)} of ${u(p.tvl_usd)}) or a week prints below -25%; review ${day(mid)}, out without points or token news; horizon ends ${day(end)}.`],
     ['Claim and sell', 0, 15, '~3 months', `on a launch, claim on day one and sell as it vests: two transactions (${u(2 * gas)}), ${P(slip, 2)} slippage and ${P(FARM_VEST, 0)} vest drift leave ${u(slice)} of ${u(gross)}.`],
-    [`Verdict · ${call} ${S(net)}`, null, handsOn * 60, span, `drop ${u(drop)} - fees ${u(fees)} - holding ${u(hold)} - loss ${u(risk)} = ${u(net)}, ${u(perHour)} an hour; breakeven odds ${P(Math.min(breakeven, 9.99))} against the model's ${odds} (${cover.toFixed(2)}x; FARM needs ${u(FARM_PER_HOUR)} an hour and ${FARM_COVER}x). At ${K(best.deposit)}: ${best.call} ${S(best.net)}. A ${P(sc.billRate, 0)} T-bill earns ${u(bill)}${idle ? ' (charged)' : ''}.${why}`],
+    [`Verdict · ${call} ${S(net)}`, null, handsOn * 60, span, `drop ${u(drop)} - fees ${u(fees)} - holding ${u(hold)} - loss ${u(risk)} = ${u(net)}, ${u(perHour)} an hour; breakeven odds ${P(be)} against the model's ${odds} (${cover.toFixed(2)}x; FARM needs ${u(FARM_PER_HOUR)} an hour and ${FARM_COVER}x). At ${K(best.deposit)}: ${best.call} ${S(best.net)}. A ${P(sc.billRate, 0)} T-bill earns ${u(bill)}${idle ? ' (charged)' : ''}.${why}`],
   ].map(([name, cost, min, elapsed, text]) => `${name}${cost === null ? '' : ' · ' + u(cost)} · ${hours(min)} hands-on · ${elapsed} elapsed: ${text}`);
   const schedule = [[0, 'Set-up day'], [7, 'Weekly check (Mondays)'], [30, 'Claim and compound (every 30 days)'], [mid, 'Exit review'], [end, 'Horizon ends: withdraw, claim, sell']].map(([n, what]) => ({ date: day(n), what }));
-  return { farm: { chain, drop_usd: R(drop), fees_usd: R(fees), hold_usd: R(hold), risk_usd: R(risk), risk_rate: round(rate, 4), hands_on_hours: R(handsOn), net_usd: R(net), net_per_hour: R(perHour), breakeven_odds: round(Math.min(breakeven, 9.99), 4), call,
+  return { farm: { chain, drop_usd: R(drop), fees_usd: R(fees), hold_usd: R(hold), risk_usd: R(risk), risk_rate: round(rate, 4), hands_on_hours: R(handsOn), net_usd: R(net), net_per_hour: R(perHour), breakeven_odds: round(be, 4), call,
     capital_cost_usd: R(bill), cap_usd: cap, best_deposit: best.deposit, best: { call: best.call, net_usd: R(best.net), net_per_hour: R(best.perHour) },
     tiers: tiers.map((t) => ({ deposit: t.deposit, net_usd: R(t.net), net_per_hour: R(t.perHour) })), net_grid: grid, schedule }, farm_steps: steps };
 }

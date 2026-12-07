@@ -5,7 +5,7 @@ const SET_ASIDE = ['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Resta
 const NAME_REASONS = [[/\s([Vv]\d+(\.\d+)?|\d+\.\d+)$/, 'Versioned name'], [/\b(wrapped|staked|staking)\b/i, 'Wrapped or staked name'], [/^(binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)/i, 'Exchange product']];
 // id, label, rule[, regex on the set-aside reason]; lanes 0-2 are ranked, 3-5 hold a token, 6-9 are set aside
 const LEDGER_LANES = [
-  ['watchlist', 'On the house watchlist', 'floor met, no token, rules passed'],
+  ['watchlist', 'House watchlist', 'floor met, no token, rules passed'],
   ['parent', 'Parent inferred', 'rules passed, off the house list'],
   ['below', 'Below the floor', 'no token, rules passed, under the floor'],
   ['priced', 'Token priced in the fit', 'ticker family has a market cap'],
