@@ -46,22 +46,22 @@ function groupTradedTokens(snap) {
 
 const asPeer = (p, asOf) => ({ tvl: p.tvl_usd, growth: p.change_7d ?? 0, months: monthsSince(p.listed_at, asOf), chains: Math.max(1, p.chains.length), category: p.category || 'Other', members: 1 });
 
-const ledgerGap = (p) => [!p.listed_at && `no listing date, age taken as ${UNDATED_MONTHS} months`, p.change_7d === null && 'no 7-day change, taken as 0'].filter(Boolean);
+const ledgerGap = (p) => [!p.listed_at && `undated, taken as ${UNDATED_MONTHS} months old`, p.change_7d === null && 'no 7-day change, taken as 0'].filter(Boolean);
 function ledgerLane(p, run) {
   const key = tickerOf(p), why = setAsideReason(p), f = run.fams.find((f) => f.key === key);
   if (hasToken(p)) return f ? [f.mcap > 0 ? 'priced' : 'nocap', `${key} family, ${f.mcap > 0 ? 'market cap ' + usd(f.mcap) : 'no market cap'}`] : ['family', `${key} family, only set-aside products (${p.category})`];
   if (why) return [LEDGER_LANES.find((l) => l[3]?.test(why))[0], why];
-  const [lane, text] = run.watch.has(p.slug) ? ['watchlist', 'on the house list'] : run.buckets.parented.includes(p) ? ['parent', 'off the house list, so a parent is inferred'] : ['below', 'below the floor'];
-  return [lane, [text, ...ledgerGap(p)].join('; ')];
+  const lane = run.watch.has(p.slug) ? 'watchlist' : run.buckets.parented.includes(p) ? 'parent' : 'below';
+  return [lane, [LEDGER_LANES.find((l) => l[0] === lane)[2], ...ledgerGap(p)].join('; ')];
 }
-/** The house rule re-run on the ten fields against snapshot.watchlist. */
+/** The house rule re-run on the ten fields. */
 function ledgerWatchCheck(snap) {
   const on = snap.watchlist;
   let left = snap.protocols;
   const funnel = [['protocols', () => true], ['at or above the floor', (p) => p.tvl_usd >= snap.floor_usd], ['no token recorded', (p) => !hasToken(p)], ['category not set aside', (p) => !SET_ASIDE.includes(p.category)],
     ['name not versioned, wrapped, staked or exchange', (p) => !setAsideReason(p)]].map(([step, ok]) => ({ step, count: (left = left.filter(ok)).length }));
   const listed = left.filter((p) => on.includes(p.slug)), off = left.filter((p) => !listed.includes(p));
-  funnel.push({ step: 'on the house list (the rest: a parent)', count: listed.length });
+  funnel.push({ step: 'on the house list (rest: a parent)', count: listed.length });
   const kin = (ps) => ps.filter((p) => snap.protocols.some((q) => q !== p && firstWord(q.name) === firstWord(p.name))).length;
   return { watchlist: on.length, rule_passes: left.length, agree: listed.length, missing: off.map((p) => p.slug), extra: on.filter((s) => !left.some((p) => p.slug === s)), funnel,
     unchecked: `No parent or wrapping token is among the ten fields: the ${off.length} off the list read as a parent; ${kin(off)} share a first word with another protocol, against ${kin(listed)} of the ${listed.length} listed` };
