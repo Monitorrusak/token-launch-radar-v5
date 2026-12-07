@@ -17,22 +17,18 @@ function usd(n) {
   return (n < 0 ? '-$' : '$') + (div ? (a / div).toFixed(digits) + unit : a >= 100 ? Math.round(a).toLocaleString('en-US') : a.toFixed(2));
 }
 
-function solveLinear(A, b) {
-  const n = b.length, M = A.map((row, i) => [...row, b[i]]), x = Array(n).fill(0);
+/** Weighted ridge: solves (X'WX + diag(penalty)) b = X'Wz by Gaussian elimination with partial pivoting. */
+function weightedRidge(X, z, w, penalty) {
+  const n = penalty.length, M = penalty.map((p, i) => [...penalty.map((_, j) => (i === j ? p : 0)), 0]), b = Array(n).fill(0);
+  X.forEach((x, r) => { const on = []; x.forEach((v, i) => { if (v) on.push(i); });
+    for (const i of on) { M[i][n] += w[r] * x[i] * z[r]; for (const j of on) M[i][j] += w[r] * x[i] * x[j]; } });
   for (let c = 0; c < n; c++) {
     let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
     [M[c], M[p]] = [M[p], M[c]];
     for (let r = c + 1; r < n; r++) { const f = M[r][c] / (M[c][c] || 1e-12); for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
   }
-  for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / (M[r][r] || 1e-12); }
-  return x;
-}
-/** Weighted ridge normal equations (X'WX + diag(penalty)) b = X'Wz. */
-function weightedRidge(X, z, w, penalty) {
-  const A = penalty.map((p, i) => penalty.map((_, j) => (i === j ? p : 0))), b = penalty.map(() => 0);
-  X.forEach((x, n) => { const on = []; x.forEach((v, i) => { if (v) on.push(i); });
-    for (const i of on) { b[i] += w[n] * x[i] * z[n]; for (const j of on) A[i][j] += w[n] * x[i] * x[j]; } });
-  return solveLinear(A, b);
+  for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * b[k]; b[r] = s / (M[r][r] || 1e-12); }
+  return b;
 }
 /** Huber-weighted ridge, ten reweighting rounds, so a few outlier tokens cannot drag the curve. */
 function fitHuberRidge(X, y, penalty) {
