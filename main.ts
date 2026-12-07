@@ -2,7 +2,7 @@
 //
 // What it does, in order:
 //   1. reads the sealed snapshot (/input/snapshot.json, or --input <file|dir>);
-//   2. runs the value model, dashboard/model.js (the page runs the very same file in the browser);
+//   2. runs the value model, the plain scripts dashboard/index.html loads before page.js (the page runs the very same files);
 //   3. refuses its own board if the scorer would (lib/gate.ts);
 //   4. writes board.json and data.js (the snapshot and the board, which the page re-checks itself against);
 //   5. copies dashboard/ and screenshots/ (each screenshot must be a 1440x900 PNG) and, last, writes dossier.json
@@ -13,9 +13,9 @@
 //   mkdir out && MAKEFUN_OUTPUT_DIR=out node main.ts --input path/to/snapshot.json
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createContext, runInContext } from 'node:vm';
 import { boardRefusal } from './lib/gate.ts';
 import type { Row, SnapshotShape } from './lib/gate.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
@@ -27,7 +27,16 @@ interface Board {
 }
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const model = createRequire(import.meta.url)('./dashboard/model.js') as { build: (snapshot: unknown) => Board };
+
+/** The model's plain scripts, in the order index.html loads them (all but the data and the page), run in one scope as the browser does. */
+function loadModel(): { build: (snapshot: unknown) => Board } {
+  const html = readFileSync(join(here, 'dashboard', 'index.html'), 'utf8');
+  const names = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]!).filter((n) => !n.startsWith('..') && n !== 'page.js');
+  const scope = createContext({});
+  for (const name of names) runInContext(readFileSync(join(here, 'dashboard', name), 'utf8'), scope, { filename: name });
+  return runInContext('globalThis.Radar', scope) as { build: (snapshot: unknown) => Board };
+}
+const model = loadModel();
 
 /** --name value or --name=value from the command line, else the fallback. */
 function option(name: string, fallback: string): string {
