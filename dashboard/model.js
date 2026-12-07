@@ -2,7 +2,7 @@
    randomness (the bootstrap is seeded). main.ts runs build() in Node for board.json; the page runs the same files and compares. */
 'use strict';
 
-const BOOT = 100, GUARD = 0.5;      // GUARD halves the odds for a traded sibling name or an inferred parent
+const BOOT = 200, GUARD = 0.5;      // GUARD halves the odds for a traded sibling name or an inferred parent
 
 /** Every pre-token row priced and sorted, with a rank band from BOOT seeded refits. */
 function price(snap) {
@@ -32,7 +32,7 @@ function price(snap) {
 function build(snap, scenario, priced) {
   const sc = { ...SCENARIO, ...(scenario || {}) }, run = priced || price(snap);
   const rows = run.rows.map((r, i) => ({ rank: i + 1, ...ledgerRow(r, run), ...valueRow(r, run), ...oddsRow(r, run), implied_value_usd: Math.max(1, Math.round(r.implied)), rank_band: r.band, ...farmRow(r, run, sc) }));
-  return { as_of: run.asOf, scenario: sc, rows, value: valueSection(run), odds: oddsSection(run), ledger: ledgerSection(run, snap), farm: farmSection(rows) };
+  return { as_of: run.asOf, scenario: sc, boot: BOOT, rows, value: valueSection(run), odds: oddsSection(run), ledger: ledgerSection(run, snap), farm: farmSection(rows) };
 }
 
 globalThis.Radar = { build, price, usd, SCENARIO, FARM_PER_HOUR };
