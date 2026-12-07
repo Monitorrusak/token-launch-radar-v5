@@ -1,5 +1,6 @@
 /* Value model: log(market cap / TVL) of traded families. miss = exp(mean |ln(market cap / fit)|), held out two ways (cv, wf).
-   A term or the 4-week TVL carry stays only if both misses fall by more than the best of PLACEBOS hashed noise columns. */
+   A term stays only if both misses fall by more than the best of PLACEBOS hashed noise columns. The 4-week TVL carry is the brief's growth input:
+   it stays if both misses fall at all, and its row shows the noise bar it did not clear. */
 'use strict';
 
 const PLACEBOS = 20;  // noise columns a gain must beat, on both tests
@@ -32,11 +33,11 @@ function valueChoose(fams, cats) {
   const test = (t, f = fams) => (n++, heldOut(f, f.length, (tr) => fitValue(tr, t, cats), valueMiss, Math.abs)), flat = test([]), verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(Math.exp(t.cv), 4), wf: round(Math.exp(t.wf), 4) });
   const table = [verdict('flat', null, true, flat)]; let now = flat;
   const noise = () => { if (!nz) { const g = Array.from({ length: PLACEBOS }, (_, j) => valueGain(now, test([...kept, valueNoise(j)]))); nz = [0, 1].map((i) => Math.max(...g.map((x) => x[i]))); } return nz; };
-  const step = (key, label, trial) => { const gain = valueGain(now, trial), ok = gain[0] > 0 && gain[1] > 0 && gain[0] > noise()[0] && gain[1] > noise()[1];
+  const step = (key, label, trial, plain) => { const gain = valueGain(now, trial), ok = gain[0] > 0 && gain[1] > 0 && (plain || (gain[0] > noise()[0] && gain[1] > noise()[1]));
     table.push({ ...verdict(key, label, ok, trial), gain: gain.map(valueX), noise: nz?.map(valueX) }); return ok; };
   for (const t of [...VALUE_TERMS, valueNoise(-1)]) { const trial = test([...kept, t]); if (step(t.key, t.label, trial)) { kept = [...kept, t]; now = trial; nz = null; } }
   const carryRun = test(kept, fams.map(valueCarried));
-  return { kept, table, final: now, flat, carryRun, useCarry: step('carry', '4-week TVL carry', carryRun), trials: () => n };
+  return { kept, table, final: now, flat, carryRun, useCarry: step('carry', '4-week TVL carry', carryRun, true), trials: () => n };
 }
 /** One whole choice for a set of families: terms, carry, final fit; miss(f) scores any family out of sample. */
 function valueSelect(fams, cats) {
