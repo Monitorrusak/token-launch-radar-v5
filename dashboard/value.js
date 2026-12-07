@@ -61,7 +61,6 @@ function valueStage(comps) {
   return { ...S, cats, comps, report, span: [Math.min(...tv), Math.max(...tv)], missQ: band(0.25, 0.75), inBand: inside(band(0.25, 0.75)) };
 }
 function valueRefit(V, resample) { const vf = fitValue(resample(V.training), V.run.kept, V.cats); return (r) => Math.exp(dot(vf.d.row(r.g), vf.b)); }
-/** A row's price: its carried TVL and the fit's multiple. */
 function valuePrice(V, peer) { const g = V.carry(peer); return { tvl4w: g.tvl, g, multiple: Math.exp(dot(V.fit.d.row(g), V.fit.b)) }; }
 
 const valueRow = (r, { V }) => {
