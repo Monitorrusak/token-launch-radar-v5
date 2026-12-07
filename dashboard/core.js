@@ -33,7 +33,7 @@ function solveLinear(A, b) {  // Gaussian elimination with partial pivoting
 /** Weighted ridge normal equations (X'WX + diag(penalty)) b = X'Wz. */
 function weightedRidge(X, z, w, penalty) {
   const A = penalty.map((p, i) => penalty.map((_, j) => (i === j ? p : 0))), b = penalty.map(() => 0);
-  X.forEach((x, n) => { const on = x.flatMap((v, i) => (v ? [i] : []));
+  X.forEach((x, n) => { const on = []; x.forEach((v, i) => { if (v) on.push(i); });
     for (const i of on) { b[i] += w[n] * x[i] * z[n]; for (const j of on) A[i][j] += w[n] * x[i] * x[j]; } });
   return solveLinear(A, b);
 }
@@ -98,9 +98,9 @@ function chooseTerms(candidates, test) {
   return { kept, table, final: now };
 }
 
-/** A row's log prediction split into the intercept and each term's share. */
-const factorParts = (fit, f) => { const x = fit.d.row(f), { b } = fit;
-  return [{ key: 'base', v: b[0] }, ...fit.d.spans.map(({ key, from, to }) => ({ key, v: sum(x.slice(from, to).map((c, i) => c * b[from + i])) }))]; };
+/** A row's log prediction as factors: the intercept and each term's share, exponentiated. */
+const factorParts = (fit, f) => { const x = fit.d.row(f), { b } = fit, factor = (key, v) => ({ key, factor: round(Math.exp(v), 4) });
+  return [factor('base', b[0]), ...fit.d.spans.map(({ key, from, to }) => factor(key, sum(x.slice(from, to).map((c, i) => c * b[from + i]))))]; };
 const termTable = (run, x) => run.table.map(({ key, label, kept, cv, wf }) => ({ key, label: label || null, kept, cv: round(x(cv), 4), wf: round(x(wf), 4) }));
 /** mulberry32: a seeded stream, so every run draws the same numbers. */
 const seeded = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
