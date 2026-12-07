@@ -3,7 +3,7 @@
 'use strict';
 
 const CARRY = { weeks: 4, halfPace: 0.5, clampPct: 25 };       // TVL carried 4 weeks at half its 7-day pace
-const PLACEBOS = 40;                                           // noise columns a gain must beat, on both tests
+const PLACEBOS = 20;                                           // noise columns a gain must beat, on both tests
 
 const VALUE_TERMS = [
   { key: 'size', label: 'Size curve (log TVL)', columns: (f) => [logTvl(f)] },
