@@ -1,196 +1,146 @@
-/* Launch Radar page. It types no figure in: it runs Radar.build (model.js) on RADAR_SNAPSHOT, checks the result against
-   RADAR_BOARD (board.json) in checkBoard, then draws every view from the recomputed board. Routes: #/ (filters ride in
-   the query), #/traded, #/aside, #/p/<slug>. */
+/* Launch Radar page: paints board.json at once, then recomputes the board here and checks it against board.json. Routes: #/, #/ledger, #/p/<slug>. */
 (function () {
-'use strict';
-const R = window.Radar, SNAP = window.RADAR_SNAPSHOT, FILE = window.RADAR_BOARD, usd = R.usd, D = R.SCENARIO, app = document.getElementById('app');
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const pct = (x, d = 1) => (x * 100).toFixed(d) + '%', n0 = (x) => x.toLocaleString('en-US'), mo = (m) => (m === null ? 'n/a' : m.toFixed(1));
-const signed = (x) => (x < 0 ? '-' : '+') + usd(Math.abs(x)), change = (x) => (x === null ? 'n/a' : (x > 0 ? '+' : '') + x.toFixed(1) + '%');
-const START = { q: '', cat: '', chain: '', tier: '', quick: '', call: '', sort: 'rank', dir: 1, dep: D.deposit, share: D.share };
-let st = { ...START }, view = 'board', base, proof, built, scroll = 0;
-const PRICED = R.price(SNAP);
-/** The board at the scenario in the address; the default scenario is the one board.json holds. */
-function boardFor() { const key = st.dep + '/' + st.share; if (st.dep === D.deposit && st.share === D.share) return base; if (!built || built.key !== key) built = { key, b: R.build(SNAP, { deposit: st.dep, share: st.share }, PRICED) }; return built.b; }
+const R = Radar, SNAP = RADAR_SNAPSHOT, FILE = RADAR_BOARD, usd = R.usd, D = R.SCENARIO, $ = id => document.getElementById(id), app = $('app'), J = JSON.stringify;
+const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), on = (ev, f) => app.addEventListener(ev, f);
+const pct = (x, d = 1) => (x * 100).toFixed(d) + '%', p0 = x => pct(x, 0), f1 = x => x.toFixed(1), f2 = x => x.toFixed(2), f3 = x => x.toFixed(3), x1 = x => '×' + f1(x), p4 = x => x.toPrecision(4), mo = m => (m === null ? 'n/a' : f1(m)), rng = (a, c) => usd(a) + '–' + usd(c).slice(1);
+const signed = x => (x < 0 ? '-' : '+') + usd(Math.abs(x)), change = x => (x === null ? 'n/a' : (x > 0 ? '+' : '') + f1(x) + '%'), sf = x => { const i = Math.min(3, Math.floor(Math.log10(x) / 3)); return p4(x / 10 ** (3 * i)) + ('kMB'[i - 1] ?? ''); };
+const vs = (a, c, f = x1) => f(a) + ' vs ' + f(c), kept = k => (k ? 'KEPT' : 'not kept');
+const START = { q: '', cat: '', chain: '', tier: '', quick: '', call: '', lane: '', sort: 'rank', dir: 1, dep: D.deposit, share: D.share };
+let st = { ...START }, view = 'board', base = FILE, proof, priced;
+const boardFor = () => (st.dep === D.deposit && st.share === D.share ? base : R.build(SNAP, { deposit: st.dep, share: st.share }, (priced ||= R.price(SNAP))));
 
-/** What the page can prove about its own board: equal to board.json, every watchlist slug present, every value stated, ranks in order. */
-function checkBoard(fresh) {
-  const rows = fresh.rows, same = rows.map((r, i) => JSON.stringify(r) === JSON.stringify(FILE.rows[i])), equal = same.filter(Boolean).length, L = fresh.ledger;
-  const steps = rows.reduce((n, r, i) => n + (same[i] ? r.farm_steps.length : 0), 0);
-  const watch = rows.filter((r) => r.watchlist).length, stated = rows.filter((r) => Number.isInteger(r.implied_value_usd) && r.implied_value_usd > 0).length;
-  const ordered = rows.every((r, i) => r.rank === i + 1 && (i === 0 || r.implied_value_usd <= rows[i - 1].implied_value_usd));
-  const card = ['value', 'odds', 'ledger'].every((k) => JSON.stringify(fresh[k]) === JSON.stringify(FILE[k]));
-  return { equal, steps, watch, stated, ordered, card, L, same: equal === rows.length && rows.length === FILE.rows.length && card,
-    ledgerOk: L.ranked + L.traded + L.excluded === L.total && watch === L.watchlistTotal };
+// proof: this run equals board.json (ok); each row's factors multiply to its value within rounding (ident), which can fail alone
+function check(f) {
+  const rs = f.rows, same = rs.map((r, i) => J(r) === J(FILE.rows[i])), equal = same.filter(Boolean).length;
+  return { equal,
+    ident: rs.filter(r => Math.abs(r.tvl_carried_usd * r.multiple * r.launch_odds / r.implied_value_usd - 1) <= 5e-5 / r.multiple + 5e-5 / r.launch_odds + 1 / r.implied_value_usd).length,
+    ok: equal === rs.length && rs.length === FILE.rows.length && Object.keys(f).every(k => k === 'rows' || J(f[k]) === J(FILE[k])) };
 }
 
-// the address carries the view: #/?tier=watch&sort=perh&dir=-1
-const query = () => { const q = new URLSearchParams(); for (const k of Object.keys(START)) if (st[k] !== START[k]) q.set(k, st[k]); return q.toString(); };
+// the address carries the view: #/?tier=watch&sort=farm.net_per_hour&dir=-1
+const query = () => { const q = new URLSearchParams(); for (const k in START) if (st[k] !== START[k]) q.set(k, st[k]); return q.toString(); };
+const hash = v => '#/' + (v === 'board' ? '' : v) + (query() ? '?' + query() : ''), VIEWS = { board: drawBoard, ledger: drawLedger };
 function route() {
-  const h = location.hash.replace(/^#\/?/, ''), [path, q] = h.split('?');
-  if (path.startsWith('p/')) return detail(decodeURIComponent(path.slice(2)));
-  if (q !== undefined) { const p = new URLSearchParams(q); st = { ...START }; for (const k of Object.keys(START)) if (p.has(k)) st[k] = typeof START[k] === 'number' ? Number(p.get(k)) : p.get(k); }
-  view = ['traded', 'aside'].includes(path) ? path : 'board';
-  draw();
-}
-function go(reset) { if (reset) scroll = 0; history.replaceState(null, '', '#/' + (view === 'board' ? '' : view) + (query() ? '?' + query() : '')); draw(); }
-
-// the board
-const TIERS = [['', 'All ranked', () => true], ['watch', 'Watchlist', (r) => r.watchlist], ['parent', 'Parent inferred', (r) => r.parented], ['floor', 'Below the floor', (r) => !r.watchlist && !r.parented]];
-const COLS = [['rank', '#', (r) => r.rank, '', 'rank (P10–P90 band under it)'], ['name', 'Protocol', (r) => r.name.toLowerCase(), 'l', 'name'], ['tvl', 'TVL', (r) => r.tvl_usd, '', 'TVL'], ['c7', '7d', (r) => r.change_7d ?? -999, '', '7-day TVL change'],
-  ['age', 'No token', (r) => r.months_no_token ?? 999, '', 'months with no token'], ['mult', '× Mult', (r) => r.multiple, '', 'multiple of TVL'], ['launch', '= Launch', (r) => r.launch_value_usd, '', 'value if launched'],
-  ['odds', '× Odds', (r) => r.launch_odds, '', '12-month launch odds'], ['implied', '= Implied', (r) => r.implied_value_usd, '', 'implied value, with its P25–P75 range under it'], ['net', 'Call · net', (r) => r.farm.net_usd, '', 'net $'], ['perh', '$ / hour', (r) => r.farm.net_per_hour, '', 'net $ per hour']];
-const QUICK = [['up', 'Rising 7d', (r) => r.change_7d >= 5], ['young', 'Under 6 mo', (r) => r.months_no_token !== null && r.months_no_token < 6], ['guard', 'Odds halved', (r) => r.guard < 1]];
-const CALLS = [['', 'Any call'], ['FARM', 'FARM'], ['MARGINAL', 'MARGINAL'], ['SKIP', 'SKIP']];
-
-/** The rows in view: filtered by search, tier, category and call, then sorted by the chosen column. */
-function visible(b) {
-  const q = st.q.trim().toLowerCase(), tier = TIERS.find((t) => t[0] === st.tier) || TIERS[0], col = COLS.find((c) => c[0] === st.sort) || COLS[0], quick = QUICK.find((x) => x[0] === st.quick);
-  return b.rows.filter((r) => (!q || r.name.toLowerCase().includes(q) || r.slug.includes(q)) && tier[2](r) && (!st.cat || r.category === st.cat) && (!st.chain || r.chains.includes(st.chain)) && (!quick || quick[2](r)) && (!st.call || r.farm.call === st.call))
-    .sort((a, c) => { const x = col[2](a), y = col[2](c); return (x < y ? -1 : x > y ? 1 : a.rank - c.rank) * st.dir; });
-}
-
-function proofStrip(b) {
-  const k = proof, L = b.ledger, v = b.value, o = b.odds, vals = b.rows.map((r) => r.implied_value_usd), ok = (x) => (x ? 'OK' : 'FAIL');
-  const seg = [['ranked', L.ranked, 'var(--gold)'], ['record a token', L.traded, 'var(--mid)'], ['set aside', L.excluded, 'var(--dim)']];
-  return `<section class="proof">
-  <button class="cell ok" data-tier="watch"><span>Watchlist covered</span><b>${k.watch}/${L.watchlistTotal} <small>${ok(k.watch === L.watchlistTotal)}</small></b><small>all ranked, plus ${L.ranked - k.watch} more</small></button>
-  <div class="cell ok"><span>Every ranked row has a value</span><b>${k.stated}/${b.rows.length} <small>${ok(k.stated === b.rows.length && k.ordered)}</small></b><small>${usd(Math.max(...vals))} down to ${usd(Math.min(...vals))}, in order</small></div>
-  <div class="cell ${k.same ? 'ok' : 'bad'}"><span>Page vs board.json</span><b>${ok(k.same)} <small>equal</small></b><small>${k.equal}/${b.rows.length} rows, ${n0(k.steps)} steps match the Node run</small></div>
-  <div class="cell"><span>${L.total} protocols, each once ${ok(k.ledgerOk)}</span><div class="seg">${seg.map(([t, n, c]) => `<i style="flex:${n};background:${c}" title="${t} ${n}"></i>`).join('')}</div><small>${L.ranked} ranked · ${L.traded} trade · ${L.excluded} set aside</small></div>
-  <div class="cell"><span>Held-out check</span><b>×${v.miss_cv.toFixed(1)} <small>miss vs ×${v.flat_cv.toFixed(1)} flat</small></b><small>odds Brier ${o.brier_cv.toFixed(3)} vs ${o.base_cv.toFixed(3)}</small><small>P25–P75 holds ${pct(v.in_band, 0)} of walk-forward misses (50% target)</small></div></section>`;
-}
-
-function formulaBar(b) {
-  const r = b.rows[0], carry = r.tvl_carried_usd / r.tvl_usd;
-  return `<p class="formula"><b>implied value</b> = <span>TVL</span> × <span>7-day carry</span> × <span>multiple</span> × <span>odds from months with no token</span>
-  <em>e.g. ${esc(r.name)}: ${usd(r.tvl_usd)} × ${carry.toFixed(3)} × ${r.multiple.toFixed(3)} × ${pct(r.launch_odds)} = <strong>${usd(r.implied_value_usd)}</strong></em></p>`;
-}
-
-function railBoard(b, rows) {
-  const best = [...rows].sort((a, c) => c.farm.net_per_hour - a.farm.net_per_hour).slice(0, 5), V = b.value, O = b.odds, kept = (t) => (t.key === 'flat' ? 'base' : t.kept ? 'kept' : 'no');
-  const terms = (t, f, c) => t.table.map((e) => `<tr><td class="l">${e.key === 'flat' ? c : esc(e.label)}</td><td>${f(e.cv)}</td><td>${f(e.wf)}</td><td class="l ${e.kept && e.key !== 'flat' ? 'up' : 'dim'}">${kept(e)}</td></tr>`).join('');
-  return `<aside class="rail">
-  <section><h2>Best farms in view <span>by net $ per hour</span></h2>${best.map((r) => `<a class="best" href="#/p/${esc(r.slug)}"><span>${esc(r.name)}</span><span class="call ${r.farm.call}">${r.farm.call}</span><b>${signed(r.farm.net_per_hour)}/h</b></a>`).join('')}
-  <p class="note">A big TVL is a small share per dollar, so the best $/h sits in small pools.</p></section>
-  <section><h2>Held-out term tests <span>a term stays only if both fall</span></h2><table class="terms"><tr><th class="l">Launch value, ${V.families} traded tokens</th><th>LOO</th><th>Walk</th><th></th></tr>${terms(V, (x) => '×' + x.toFixed(2), 'Flat multiple')}
-  <tr><th class="l">Launch odds, ${O.peers} peers (Brier)</th><th>Fold</th><th>Walk</th><th></th></tr>${terms(O, (x) => x.toFixed(3), 'Base rate')}</table>
-  <p class="note">LOO: leave one token out. Walk: train on older listings, test on newer. Fold: 10-fold. Terms were picked on these folds, so they flatter the model a little. 7-day carry: miss ×${V.carry.cv.toFixed(2)} with it, ×${V.carry.without_cv.toFixed(2)} without, ${V.carry.used ? 'used' : 'not used'}.</p></section></aside>`;
-}
-
-function tr(r, maxV) {
-  const w = Math.max(3, Math.round((Math.log(r.implied_value_usd / 3e5) / Math.log(maxV / 3e5)) * 36)), f = r.farm;
-  const tags = (r.watchlist ? '<span class="tag w">WATCH</span>' : '') + (r.parented ? '<span class="tag p" title="inferred: above the floor, passing every rule, off the watchlist; odds halved">PARENT?</span>' : '') + (r.twin ? `<span class="tag t" title="a traded token shares its name: odds halved">≈${esc(r.twin)}</span>` : '');
-  return `<tr data-slug="${esc(r.slug)}"><td class="n">${r.rank}<span class="sub">${r.rank_band[0]}–${r.rank_band[1]}</span></td><td class="l"><a href="#/p/${esc(r.slug)}">${esc(r.name)}</a>${tags}<span class="sub">${esc(r.category)} · ${esc(r.chains.slice(0, 2).join(', '))}${r.chains.length > 2 ? ' +' + (r.chains.length - 2) : ''}</span></td>
-  <td class="n">${usd(r.tvl_usd)}</td><td class="n ${r.change_7d > 0 ? 'up' : r.change_7d < 0 ? 'down' : ''}">${change(r.change_7d)}<span class="sub">×${(r.tvl_carried_usd / r.tvl_usd).toFixed(3)}</span></td><td class="n">${mo(r.months_no_token)} mo</td>
-  <td class="n">${r.multiple.toFixed(3)}</td><td class="n">${usd(r.launch_value_usd)}</td><td class="n">${pct(r.launch_odds)}${r.guard < 1 ? `<span class="sub">${pct(r.hazard)} ×½</span>` : ''}</td><td class="n val"><i style="width:${w}px"></i><b>${usd(r.implied_value_usd)}</b><span class="sub">${usd(r.implied_p25_usd)}–${usd(r.implied_p75_usd).slice(1)}</span></td>
-  <td><span class="call ${f.call}">${f.call} ${signed(f.net_usd).replace(/\.\d\d$/, '')}</span></td><td class="n ${f.net_per_hour > 0 ? 'up' : 'down'}">${signed(f.net_per_hour)}<span class="sub">${f.hands_on_hours.toFixed(1)} h</span></td></tr>`;
-}
-
-function draw() {
+  const [path, q] = location.hash.replace(/^#\/?/, '').split('?'), slug = path.startsWith('p/') ? decodeURIComponent(path.slice(2)) : null;
+  if (q !== undefined) { st = { ...START }; for (const [k, v] of new URLSearchParams(q)) if (k in START) st[k] = typeof START[k] === 'number' ? +v : v; }
+  view = VIEWS[path] ? path : 'board';
   const b = boardFor();
-  document.getElementById('meta').innerHTML = `Snapshot <b>${esc(b.as_of)}</b> · ${SNAP.protocols.length} protocols · floor ${usd(SNAP.floor_usd)} · <b>${proof.watch}/${SNAP.watchlist.length}</b> watchlist`;
-  view === 'board' ? drawBoard(b) : drawOther(b);
+  $('hl').textContent = `${b.rows.length} pre-token protocols ranked by implied value, farm plans costed at ${usd(b.scenario.deposit)}.`;
+  $('meta').textContent = `Snapshot ${b.as_of} · floor ${usd(SNAP.floor_usd)}`;
+  slug === null ? VIEWS[view](b) : detail(b, slug);
   app.removeAttribute('aria-busy');
 }
+function go() { history.replaceState(null, '', hash(view)); route(); }
 
-const tabs = (b) => `<nav class="tabs">${[['board', query() ? '?' + query() : '', 'Pre-token, ranked', b.rows.length], ['traded', 'traded', 'Token already trades', b.value.families], ['aside', 'aside', 'Set aside', b.ledger.excluded]]
-  .map(([v, h, t, n]) => `<a class="${view === v ? 'on' : ''}" href="#/${h}">${t} <b>${n}</b></a>`).join('')}</nav>`;
+// filters: a chip's count is taken over the rows that pass every OTHER filter
+const TIERS = [['watch', 'Watchlist', r => r.watchlist], ['parent', 'Parent inferred', r => r.parented], ['floor', 'Below the floor', r => !r.watchlist && !r.parented]];
+const QUICK = [['up', 'Rising 7d', r => r.change_7d >= 5], ['young', 'Under 6 mo', r => (r.months_no_token ?? 99) < 6], ['guard', 'Odds halved', r => r.guard < 1]];
+const CALLS = ['FARM', 'MARGINAL', 'SKIP'].map(c => [c, c, r => r.farm.call === c]), CHIPS = { tier: TIERS, quick: QUICK, call: CALLS };
+const COLS = [['rank', 'Rank'], ['name', 'Protocol', 'l'], ['tvl_usd', 'TVL'], ['change_7d', '7d'], ['months_no_token', 'Months'], ['multiple', '× Mult'], ['launch_value_usd', '= Launch'], ['launch_odds', '× Odds'], ['implied_value_usd', '= Implied'], ['farm.net_usd', 'Farm'], ['farm.net_per_hour', '$ / hour']];
+const get = (r, p) => p.split('.').reduce((o, k) => o[k], r);
+const passes = (r, skip) => { const q = st.q.trim().toLowerCase(); return (!q || r.name.toLowerCase().includes(q) || r.slug.includes(q)) && (!st.cat || r.category === st.cat) && (!st.chain || r.chains.includes(st.chain)) && Object.keys(CHIPS).every(k => k === skip || !st[k] || (CHIPS[k].find(x => x[0] === st[k])?.[2](r) ?? 1)); };
+const visible = b => b.rows.filter(r => passes(r)).sort((a, c) => { const x = get(a, st.sort) ?? -999, y = get(c, st.sort) ?? -999; return ((typeof x === 'string' ? x.localeCompare(y) : x - y) || a.rank - c.rank) * st.dir; });
+function pick(k, v) {
+  if (k === 'clear') st = { ...START };
+  else if (k === 'csv' || k === 'json') return save(k === 'json');
+  else if (k === 'sort') { st.dir = st.sort === v ? -st.dir : ['rank', 'name'].includes(v) ? 1 : -1; st.sort = v; }
+  else st[k] = typeof START[k] === 'number' ? +v : st[k] === v && v ? '' : v;
+  go();
+}
+const chipRow = (k, list) => `<div class="chips">${list.map(([v, t, n]) => `<button data-k="${k}" data-v="${v}" class="${st[k] === v ? 'on' : ''}">${t} <b>${n}</b></button>`).join('')}</div>`;
+const chips = (b, k, all) => chipRow(k, [...(all ? [['', all]] : []), ...CHIPS[k]].map(([v, t, f]) => [v, t, b.rows.filter(r => passes(r, k) && (!f || f(r))).length]));
+const sel = (k, label, list, all, fmt = x => x) => `<select data-k="${k}" aria-label="${label}">${(all ? [''] : []).concat(list).map(v => `<option value="${esc(v)}"${String(v) === String(st[k]) ? ' selected' : ''}>${v === '' ? all : esc(fmt(v))}</option>`).join('')}</select>`;
+const tabs = b => `<nav class="chips">${[['board', 'Pre-token, ranked', b.rows.length], ['ledger', 'Ledger, all protocols', b.ledger.total]].map(([v, t, n]) => `<a class="${view === v ? 'on' : ''}" href="${hash(v)}">${t} <b>${n}</b></a>`).join('')}</nav>`;
+const search = () => `<input type="search" id="q" aria-label="Search" placeholder="Search protocol or slug" value="${esc(st.q)}">`;
+// table: '<' marks left-aligned columns
+const tbl = (cls, cols, rows) => `<table class="${cls}"><tr>${cols.map(c => `<th${c[0] === '<' ? ' class="l"' : ''}>${c.replace('<', '')}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((v, i) => `<td${cols[i][0] === '<' ? ' class="l"' : ''}>${v}</td>`).join('')}</tr>`).join('')}</table>`;
+const cells = a => `<div class="cells">${a.map(([c, h, big, rest = '']) => `<div class="cell ${c}"><span>${h}</span><b>${big}</b>${rest}</div>`).join('')}</div>`, small = (...t) => t.map(x => `<small>${x}</small>`).join('');
 
+// the evidence strip folds to one line when a filter is on
+function strip(b, fold) {
+  const L = b.ledger, V = b.value, O = b.odds, P = V.placebo, W = V.scores, H = V.holdout, k = proof, n = b.rows.length, r = b.rows[0], watch = b.rows.filter(r => r.watchlist).length, Z = V.table.find(e => e.kept && e.gain);
+  const ok = k && k.ok && k.ident === n && L.accounted.ok && new Set(L.protocols.map(p => p.slug)).size === L.total && watch === L.watchlistTotal, leak = P.noise.kept || P.shuffled.kept.length || O.placebo.kept, word = ok ? 'OK' : k ? 'FAIL' : '…';
+  const kd = t => t.table.filter(e => e.kept && e.label).map(e => e.label.replace(/ \(.*/, '')).join(', '), gain = a => a.map(x => '×' + f2(x)).join(' · ');
+  const body = cells([[k ? (ok ? 'ok' : 'bad') : '', 'Integrity', `${word} <i>${watch}/${L.watchlistTotal} watchlist ranked</i>`, small(`${L.total} protocols in ${L.lanes.length} lanes, each once: ${L.ranked} ranked · ${L.traded} record a token (${V.families} priced) · ${L.excluded} set aside`,
+      k ? `Node run = this page: ${k.equal}/${n} rows (steps included) equal board.json` : 'Recomputing here; board.json shown meanwhile', `Per row, TVL × multiple × odds = value within rounding: ${k ? k.ident + '/' + n : '…'}`)],
+    ['', 'Held-out miss, launch value', `${x1(V.miss_wf)} <i>flat ${x1(V.flat_wf)}, walk-forward</i>`, small('miss = e^(mean |ln market cap − ln model price|), fit on older tokens, scored on newer',
+      `median ${vs(W.model_wf.median, W.flat_wf.median)} · within ×2: ${vs(W.model_wf.within2, W.flat_wf.within2, p0)} · leave-one-out ${vs(V.miss_cv, V.flat_cv)}`,
+      `newest ${V.families - H.fit_n} tokens, terms picked on older: ${vs(H.model.miss, H.flat.miss)} · P25–P75 holds ${p0(V.in_band)} (aim 50)`)],
+    [leak ? 'bad' : 'ok', 'Placebo', `${leak ? 'LEAK' : 'rejected'} <i>${P.draws} draws</i>`, small(`A hashed-noise term is ${kept(P.noise.kept)}: gain ${gain(P.noise.gain)}, against ${gain(Z.gain)} for ${Z.label}`,
+      `Shuffled caps keep ${P.shuffled.kept.length} terms: ${vs(P.shuffled.wf, P.shuffled.flat_wf)} flat · odds noise ${kept(O.placebo.kept)}: Brier ${f3(O.placebo.cv)}`, `Terms kept: value ${kd(V)}; odds ${kd(O)}.`)],
+    [O.auc_cv > 0.5 ? 'ok' : 'bad', 'Odds, held out', `${f3(O.brier_cv)} <i>Brier vs ${f3(O.base_cv)} base</i>`, small(`walk-forward ${vs(O.brier_wf, O.base_wf, f3)} · AUC ${f2(O.auc_cv)} leave-one-out, ${f2(O.auc_wf)} walk-forward`, esc(O.scores))]]);
+  return `<details class="proof"${fold ? '' : ' open'}><summary>Evidence: integrity ${word} · ${L.total} protocols each once · walk-forward miss ${vs(V.miss_wf, V.flat_wf)} flat · placebo ${leak ? 'LEAK' : 'rejected'} <u>show</u></summary>${body}
+<p class="formula"><b>implied value</b> = <span>TVL</span> × <span>multiple</span> × <span>odds</span> <em>E.g. ${esc(r.name)}: $${sf(r.tvl_carried_usd)} × ${p4(r.launch_value_usd / r.tvl_carried_usd)} × ${p4(r.launch_odds * 100)}% = <strong>$${sf(r.implied_value_usd)}</strong></em></p></details>`;
+}
+
+// the board
+const head = s => s.slice(0, s.indexOf(': ')).split(' · '), td = (c, m, s) => `<td class="${c}">${m}${s ? `<span class="sub">${s}</span>` : ''}</td>`;
+function tr(r) {
+  const f = r.farm, u = r.change_7d, ch = r.chains, tag = (c, t) => `<span class="tag ${c}">${t}</span>`;
+  return `<tr data-slug="${r.slug}"${r.watchlist ? ' class="w"' : ''}>${td('n', r.rank, r.rank_band.join('–'))}${td('l', `<a href="#/p/${r.slug}">${esc(r.name)}</a>` + (r.parented ? tag('p', 'PARENT?') : '') + (r.twin ? tag('p', '≈' + esc(r.twin)) : '') + (r.thin ? tag('d', 'THIN') : '') + (r.extrapolated ? tag('d', 'EXTRAP') : ''),
+    `${r.category} · ${ch.slice(0, 2).join(', ')}${ch.length > 2 ? ' +' + (ch.length - 2) : ''}`)}${td('n', usd(r.tvl_usd))}${td('n ' + (u > 0 ? 'up' : u < 0 ? 'down' : ''), change(u))}${td('n', mo(r.months_no_token))}`
+    + td('n', r.multiple.toPrecision(3)) + td('n', usd(r.launch_value_usd)) + td('n', pct(r.launch_odds), [r.guard < 1 && pct(r.hazard) + ' ×½', r.peer_n < 5 && r.peer_n + ' peers'].filter(Boolean).join(' · ')) + td('n val', `<b>${usd(r.implied_value_usd)}</b>`, rng(r.implied_p25_usd, r.implied_p75_usd))
+    + `<td class="f"><span class="call ${f.call}">${f.call}</span> ${f.call === 'SKIP' ? 'needs ' + p0(f.breakeven_odds) : signed(f.net_usd) + ' net'}<span class="sub">${f.chain} · ${usd(f.fees_usd)} fees · ${f1(f.hands_on_hours)} h · ${r.farm_steps.length} steps</span></td>`
+    + td('n ' + (f.net_per_hour > 0 ? 'up' : 'mute'), signed(f.net_per_hour), `best ${usd(f.best_deposit)} ${f.best.call}`) + '</tr>';
+}
 function drawBoard(b) {
-  const rows = visible(b), col = COLS.find((c) => c[0] === st.sort) || COLS[0], maxV = b.rows[0].implied_value_usd, tier = TIERS.find((t) => t[0] === st.tier) || TIERS[0];
-  const cats = [...new Set(b.rows.map((r) => r.category))].sort(), active = [st.q && `“${st.q}”`, st.tier && tier[1], st.cat, st.chain, st.quick && QUICK.find((x) => x[0] === st.quick)[1], st.call].filter(Boolean);
-  const chains = new Map(); for (const r of b.rows) for (const c of r.chains) chains.set(c, (chains.get(c) || 0) + 1);
-  const opts = (list, now, text) => list.map((x) => `<option value="${esc(x)}"${x === now ? ' selected' : ''}>${text(x)}</option>`).join('');
-  app.innerHTML = proofStrip(b) + formulaBar(b) + `<div class="controls">${tabs(b)}<input type="search" id="q" placeholder="Search protocol or slug" value="${esc(st.q)}">
-  <select id="cat"><option value="">All categories</option>${cats.map((c) => `<option${c === st.cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
-  <div class="chips">${TIERS.map((t) => `<button data-tier="${t[0]}" class="${st.tier === t[0] ? 'on' : ''}">${t[1]} <b>${b.rows.filter(t[2]).length}</b></button>`).join('')}</div>
-</div>
-  <div class="controls"><select id="chain"><option value="">All chains</option>${opts([...chains.keys()].sort((x, y) => chains.get(y) - chains.get(x) || (x < y ? -1 : 1)), st.chain, (c) => esc(c) + ' (' + chains.get(c) + ')')}</select><div class="chips">${QUICK.map((x) => `<button data-quick="${x[0]}" class="${st.quick === x[0] ? 'on' : ''}">${x[1]} <b>${b.rows.filter(x[2]).length}</b></button>`).join('')}</div>
-  <div class="chips">${CALLS.map((c) => `<button data-call="${c[0]}" class="${st.call === c[0] ? 'on' : ''}">${c[1]} <b>${b.rows.filter((r) => !c[0] || r.farm.call === c[0]).length}</b></button>`).join('')}</div>
-  <label>Deposit <select id="dep">${opts([1000, 5000, 10000, 25000, 50000], st.dep, (d) => usd(Number(d)))}</select></label><label>Drop share <select id="share">${opts([0.05, 0.1, 0.15], st.share, (x) => pct(Number(x), 0))}</select></label>
-  <button id="csv">CSV</button>${active.length || st.dep !== D.deposit || st.share !== D.share ? '<button id="clear">Clear</button>' : ''}</div>
-  <div class="caption"><span>Showing <b>${rows.length} of ${b.rows.length}</b> protocols${active.length ? ' · filter: <b>' + esc(active.join(' + ')) + '</b>' : ''}</span>
-  <span>Sorted by <b>${esc(col[4])} ${st.dir > 0 ? '▲' : '▼'}</b> · rank is by implied value; click a header to re-sort ($ / hour finds the farms)</span></div>
-  <div class="layout"><div class="tablewrap" id="wrap"><table><thead><tr>${COLS.map((c) => `<th data-sort="${c[0]}" title="${c[4]}" class="${c[3] || ''}${c[0] === st.sort ? ' sorted' : ''}">${c[1]}${c[0] === st.sort ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
-  <tbody>${rows.map((r) => tr(r, maxV)).join('')}</tbody></table>${rows.length ? '' : '<p class="note pad">No protocol matches every filter.</p>'}</div>${railBoard(b, rows)}</div>
-  <p class="fine"><b>Calls.</b> FARM: net above $0, $${R.FARM_PER_HOUR} an hour or more, TVL not down 20% in a week. MARGINAL: net above $0. SKIP: $0 or less. <b>Assumed, not in the snapshot:</b> the deposit and drop share chosen above (default ${usd(D.deposit)}, ${pct(D.share, 0)}), ${D.months} months, gas by chain, a hack or depeg loss of 0.3–1.2% a year by TVL, a holding cost of 0.2–0.5% a year by position type, a ${pct(D.billRate, 0)} T-bill; no taxes or KYC fees.
-  <b>Odds</b> compare the share of peers with a token at this age and 12 months older: cross-sectional, so Brier scores the share, not a 12-month outcome. Rank bands are 100 seeded refits of both fits. The P25–P75 under an implied value is the held-out multiple miss only; the odds carry more doubt. PARENT? is inferred, not read; it and ≈TOKEN halve the odds. Implied values are this board's claim from the snapshot of ${esc(b.as_of)}, not a forecast or advice.</p>`;
-  bind(); document.getElementById('wrap').scrollTop = scroll;
+  const rows = visible(b), col = COLS.find(c => c[0] === st.sort) || COLS[0], chains = new Map(), F = b.farm, rt = F.risk_tiers, rate = rt.tvl.map(t => t[1]), top = Math.max(...rate), name = k => st[k] && CHIPS[k].find(x => x[0] === st[k])?.[1], cc = o => CALLS.map(c => o[c[0]]).join(' / ');
+  const act = [st.q && `“${st.q}”`, name('tier'), st.cat, st.chain, name('quick'), name('call')].filter(Boolean), th = c => `<th data-k="sort" data-v="${c[0]}" class="${c[2] || ''}${c === col ? ' sorted' : ''}">${c[1]}${c === col ? (st.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+  for (const r of b.rows) for (const c of r.chains) chains.set(c, (chains.get(c) || 0) + 1);
+  app.innerHTML = strip(b, act.length) + `<div class="controls">${tabs(b)}${search()}${sel('cat', 'Category', [...new Set(b.rows.map(r => r.category))].sort(), 'All categories')}${chips(b, 'tier', 'All ranked')}</div>
+<div class="controls">${sel('chain', 'Chain', [...chains.keys()].sort((x, y) => chains.get(y) - chains.get(x) || (x < y ? -1 : 1)), 'All chains', c => `${c} (${chains.get(c)})`)}${chips(b, 'quick')}${chips(b, 'call', 'Any call')}
+<label>Deposit ${sel('dep', 'Deposit', F.tiers, 0, usd)}</label><label>Drop share ${sel('share', 'Drop share', F.shares, 0, p0)}</label><button data-k="csv">CSV</button><button data-k="json">JSON</button>${query() ? '<button data-k="clear">Clear</button>' : ''}</div>
+<div class="caption"><span>Showing <b>${rows.length} of ${b.rows.length}</b>${act.length ? ' · <b>' + esc(act.join(' + ')) + '</b>' : ''} · sorted by <b>${col[1].replace(/^[×=] /, '')} ${st.dir > 0 ? '▲' : '▼'}</b></span>
+<span>FARM / MARGINAL / SKIP at ${usd(b.scenario.deposit)}: ${cc(F.calls)} · at each protocol's best size: ${cc(F.best_calls)} · ${F.loss_at_any_size} lose at any size (drop below holding plus expected loss)</span></div>
+<div class="tablewrap"><table><thead><tr>${COLS.map(th).join('')}</tr></thead><tbody>${rows.map(tr).join('')}</tbody></table>${rows.length ? '' : '<p class="note pad">No protocol matches every filter.</p>'}</div>
+<p class="fine"><b>Calls</b> FARM: net above $0 and $${R.FARM_PER_HOUR} an hour, odds ${F.cover_min}× break-even, TVL not down 20% in 7 days · MARGINAL: net above $0 · SKIP: the rest. <b>Costs</b> expected loss ${pct(Math.min(...rate))}–${pct(top)} a year by TVL, +${pct(rt.young[1])} under ${rt.young[0]} months, +${pct(rt.fall[1])} if TVL fell ${-rt.fall[0]}%, at most ${pct(top + rt.young[1] + rt.fall[1])}; holding 0.2–0.5%; ${p0(D.billRate)} T-bill; gas on 5 priced chains, 3 cents elsewhere; deposit cap ${pct(F.cap_share, 2)} of TVL. <b>Marks</b> green edge: watchlist · PARENT?: parent inferred · ≈TOKEN: traded sibling · both halve the odds · THIN: rank rests on a default · EXTRAP: TVL beyond the fit.</p>`;
 }
 
-/** The two lists behind the board: the traded tokens that set the price curve, and the protocols the house rule leaves out, each with its reason. */
-function drawOther(b) {
-  const q = st.q.trim().toLowerCase(), has = (...s) => !q || s.some((x) => x.toLowerCase().includes(q)), L = b.ledger, traded = view === 'traded';
-  const rows = traded ? b.value.peers.filter((f) => has(f.name, f.key)).sort((x, y) => y.mcap - x.mcap) : L.setAside.filter((p) => has(p.name, p.slug, p.reason));
-  const cells = traded ? (f) => `<td class="l mono">${esc(f.key)}</td><td class="l">${esc(f.name)}</td><td class="l mute">${esc(f.category)}</td><td class="n">${usd(f.tvl)}</td><td class="n">${usd(f.mcap)}</td><td class="n">${(f.mcap / f.tvl).toFixed(3)}</td><td class="n">${usd(f.fit)}</td><td class="n">×${Math.exp(Math.abs(Math.log(f.mcap / f.fit))).toFixed(1)}</td>`
-    : (p) => `<td class="l">${esc(p.name)} <span class="dim mono">${esc(p.slug)}</span></td><td class="l">${esc(p.reason)}</td><td class="l mute">${esc(p.category)}</td><td class="n">${usd(p.tvl_usd)}</td>`;
-  const heads = traded ? ['Token', 'Protocol', 'Category', 'TVL', 'Market cap', 'Cap / TVL', 'Curve says', 'Off by'] : ['Protocol', 'Why it is not ranked', 'Category', 'TVL'];
-  app.innerHTML = proofStrip(b) + `<div class="controls">${tabs(b)}<input type="search" id="q" placeholder="Search by name" value="${esc(st.q)}"></div>
-  <div class="caption"><span>Showing <b>${rows.length} of ${traded ? b.value.families : L.excluded}</b> ${traded ? `token families · ${L.traded} protocols record a token; ${L.tradedPriced} have a market cap in the snapshot and group into these tokens; ${L.traded - L.tradedPriced} carry none and are not priced`
-    : 'protocols · no token on DefiLlama, left off the board by the house rule'}</span></div>
-  <div class="layout one"><div class="tablewrap"><table><thead><tr>${heads.map((h, i) => `<th class="${i < 3 ? 'l' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((x) => `<tr>${cells(x)}</tr>`).join('')}</tbody></table></div></div>
-  <p class="fine">${traded ? `These tokens already trade, so they are off the board: they set the price curve (fitHuberRidge on market cap / TVL) and the share that record a token (fitRidgeLogit). “Off by” is in-sample; the held-out miss is ×${b.value.miss_cv.toFixed(2)}.`
-    : 'Bridges, liquid staking and restaking, and exchange products are wrappers, not launches to farm; a versioned or wrapped name (V2, 1.1) usually continues something with a token or a parent. These are setAsideReason\'s guesses, listed so a reader can overrule them.'}</p>`;
-  bind();
+// all 758 protocols, each in one lane, and the watchlist rule step by step
+function drawLedger(b) {
+  const L = b.ledger, W = L.watchlist_check, q = st.q.trim().toLowerCase(), lane = id => L.lanes.find(l => l.id === id), rows = L.protocols.filter(p => (!st.lane || p.lane === st.lane) && (!q || (p.name + p.slug + p.reason).toLowerCase().includes(q)));
+  app.innerHTML = strip(b, true) + `<div class="controls">${tabs(b)}${search()}</div><div class="controls">${chipRow('lane', [['', 'All lanes', L.total], ...L.lanes.map(l => [l.id, l.label, l.count])])}</div>
+${cells(W.funnel.map(s => ['', s.step, s.count]))}<p class="fine">${W.unchecked}</p>
+<div class="caption"><span>Showing <b>${rows.length} of ${L.total}</b>${st.lane ? ' · ' + esc(lane(st.lane).rule) : ''}</span></div>
+<div class="tablewrap">${tbl('led', ['<Protocol', '<Lane', '<Reason', '<Category', 'TVL'], rows.map(p => [`${esc(p.name)} <span class="dim">${p.slug}</span>`, lane(p.lane).label, esc(p.reason), esc(p.category), usd(p.tvl_usd)]))}</div>`;
 }
 
-/** Download the rows in view, with their figures, as CSV. */
-function save() {
-  const rows = visible(boardFor()), keys = ['rank', 'slug', 'name', 'category', 'tvl_usd', 'change_7d', 'months_no_token', 'multiple', 'launch_value_usd', 'launch_odds', 'implied_value_usd', 'implied_p25_usd', 'implied_p75_usd'];
-  const body = [[...keys, 'call', 'net_usd', 'net_per_hour'].join(','), ...rows.map((r) => [...keys.map((k) => JSON.stringify(r[k] ?? '')), r.farm.call, r.farm.net_usd, r.farm.net_per_hour].join(','))].join('\n'), a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([body], { type: 'text/csv' })); a.download = 'radar-' + rows.length + '-rows.csv'; a.click(); URL.revokeObjectURL(a.href);
+function save(json) {
+  const K = [...COLS.map(c => c[0]), 'slug', 'category', 'farm.chain', 'farm.call', 'farm.best_deposit', 'farm.best.call'], rows = visible(boardFor()), a = document.createElement('a');
+  const csv = [[...K, 'farm_steps'], ...rows.map(r => [...K.map(k => get(r, k)), r.farm_steps.join(' | ')])].map(l => l.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  a.href = URL.createObjectURL(new Blob([json ? J(rows, null, 1) : csv])); a.download = `radar-${rows.length}-rows.${json ? 'json' : 'csv'}`; a.click();
 }
 
-function bind() {
-  const on = (id, ev, f) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, f); }, wrap = document.getElementById('wrap');
-  on('q', 'input', (e) => { st.q = e.target.value; clearTimeout(bind.t); bind.t = setTimeout(() => { go(true); const q = document.getElementById('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250); });
-  on('cat', 'change', (e) => { st.cat = e.target.value; go(true); });
-  on('chain', 'change', (e) => { st.chain = e.target.value; go(true); });
-  on('dep', 'change', (e) => { st.dep = Number(e.target.value); go(); });
-  on('share', 'change', (e) => { st.share = Number(e.target.value); go(); });
-  on('csv', 'click', save);
-  app.querySelectorAll('[data-quick]').forEach((el) => el.addEventListener('click', () => { st.quick = st.quick === el.dataset.quick ? '' : el.dataset.quick; go(true); }));
-  on('clear', 'click', () => { st = { ...START }; go(true); });
-  app.querySelectorAll('[data-tier]').forEach((el) => el.addEventListener('click', () => { st.tier = st.tier === el.dataset.tier ? '' : el.dataset.tier; if (view !== 'board') { view = 'board'; } go(true); }));
-  app.querySelectorAll('[data-call]').forEach((el) => el.addEventListener('click', () => { st.call = el.dataset.call; go(true); }));
-  app.querySelectorAll('th[data-sort]').forEach((th) => th.addEventListener('click', () => { const k = th.dataset.sort; st.dir = st.sort === k ? -st.dir : ['rank', 'name'].includes(k) ? 1 : -1; st.sort = k; go(true); }));
-  if (wrap) { wrap.addEventListener('scroll', () => { scroll = wrap.scrollTop; }); app.querySelectorAll('tbody tr[data-slug]').forEach((t) => t.addEventListener('click', (e) => { if (e.target.tagName !== 'A') location.hash = '#/p/' + encodeURIComponent(t.dataset.slug); })); }
-}
+// data-k names the state key, data-v (or a select's value) the new value
+on('click', e => { const t = e.target.closest('[data-k]'), row = e.target.closest('tr[data-slug]'); if (t) { if (t.tagName !== 'SELECT') pick(t.dataset.k, t.dataset.v); } else if (row && !e.target.closest('a')) location.hash = '#/p/' + row.dataset.slug; });
+on('change', e => { if (e.target.dataset.k) pick(e.target.dataset.k, e.target.value); });
+on('input', e => { if (e.target.id === 'q') { st.q = e.target.value; go(); const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } });
 
 // one protocol
-function detail(slug) {
-  const b = boardFor(), r = b.rows.find((x) => x.slug === slug), V = b.value, O = b.odds;
-  if (!r) { app.innerHTML = `<p class="note pad"><a href="#/${query() ? '?' + query() : ''}">← Board</a> · ${esc(slug)} is not a ranked protocol</p>`; return; }
-  const p = SNAP.protocols.find((x) => x.slug === slug), f = r.farm, list = visible(b), at = list.findIndex((x) => x.slug === slug), prev = list[at - 1], next = list[at + 1];
-  const carry = r.tvl_carried_usd / r.tvl_usd, near = V.peers.map((q) => ({ ...q, d: Math.abs(Math.log(q.tvl / p.tvl_usd)) + (q.category === r.category ? 0 : 0.7) })).sort((a, c) => a.d - c.d).slice(0, 5);
-  const LAB = Object.fromEntries(V.table.map((t) => [t.key, t.label])), OLAB = Object.fromEntries(O.table.map((t) => [t.key, t.label])), guard = r.guard < 1;
-  const parts = (list, names, what) => list.map((e) => (e.key === 'base' ? what : esc(names[e.key] || e.key)) + ' ×' + e.factor.toFixed(2)).join(' · ');
-  const line = (label, val, note, amount) => `<tr><td class="l">${label}</td><td class="n">${val}</td><td class="l why">${note}</td><td class="bars">${amount ? `<i class="bar" style="width:${Math.max(2, Math.round((Math.log10(amount) - 4) * 16.5))}%"></i>` : ''}</td></tr>`;
-  app.innerHTML = `<div class="crumbs"><a href="#/${query() ? '?' + query() : ''}">← Board${query() ? ' (filters kept)' : ''}</a><span>${prev ? `<a href="#/p/${esc(prev.slug)}">‹ #${prev.rank} ${esc(prev.name)}</a>` : ''}${next ? `<a href="#/p/${esc(next.slug)}">#${next.rank} ${esc(next.name)} ›</a>` : ''}</span></div>
-  <section class="hero"><div><div class="eyebrow">#${r.rank} of ${b.rows.length} · ${esc(r.category)} · ${r.watchlist ? 'on the watchlist' : r.parented ? 'parent inferred, at or above the floor' : 'below the $50M floor'} · ${esc(p.chains.join(', '))}</div>
-  <h1>${esc(r.name)} <span class="call ${f.call}">${f.call} ${signed(f.net_usd)}</span></h1><div class="mute">records no token on DefiLlama (slug <span class="mono">${esc(r.slug)}</span>), tracked since ${esc(p.listed_at || 'an unreported date')}</div></div>
-  <div class="worth"><div class="eyebrow">Implied value</div><div class="big">${usd(r.implied_value_usd)}</div><div class="mono mute">${usd(r.launch_value_usd)} if launched × ${pct(r.launch_odds)} odds</div><div class="mono mute">P25–P75 ${usd(r.implied_p25_usd)}–${usd(r.implied_p75_usd).slice(1)} · rank ${r.rank_band[0]}–${r.rank_band[1]} in 100 refits</div></div></section>
-  <div class="cols"><section class="card"><h2>How ${usd(r.implied_value_usd)} follows from the snapshot <span>bars: log scale, $10k to $10B</span></h2><table class="wf">
-  ${line('TVL today', usd(p.tvl_usd), `DefiLlama, ${b.as_of}`, p.tvl_usd)}
-  ${line('7-day carry ×' + carry.toFixed(3), usd(r.tvl_carried_usd), `${change(p.change_7d)} in 7 days, carried 4 weeks at half pace${V.carry.used ? '' : ' (not used: held-out test)'}`, r.tvl_carried_usd)}
-  ${line('Multiple ×' + r.multiple.toFixed(3), '', parts(r.value_factors, LAB, 'base') + ' (market cap per dollar of TVL)')}
-  ${line('If launched', usd(r.launch_value_usd), `${usd(r.tvl_carried_usd)} × ${r.multiple.toFixed(3)} · P25–P75 ${usd(r.launch_p25_usd)}–${usd(r.launch_p75_usd).slice(1)}`, r.launch_value_usd)}
-  ${line('Peers with a token', pct(r.peers_with_token_now), `odds ratios at ${mo(r.months_no_token)} months: ` + parts(r.odds_factors, OLAB, 'base odds'))}
-  ${line('Odds ×' + pct(r.launch_odds), '', `${pct(r.peers_with_token_later)} 12 months on: (${pct(r.peers_with_token_later)} − ${pct(r.peers_with_token_now)}) / (1 − ${pct(r.peers_with_token_now)}) = ${pct(r.hazard)}${guard ? ' × ' + r.guard + (r.twin ? ' (traded sibling ' + esc(r.twin) + ')' : ' (inferred parent)') : ''}`)}
-  ${line('Implied value', usd(r.implied_value_usd), `${usd(r.launch_value_usd)} × ${pct(r.launch_odds)} · P25–P75 ${usd(r.implied_p25_usd)}–${usd(r.implied_p75_usd).slice(1)}, the held-out multiple miss only`, r.implied_value_usd)}</table></section>
-  <section class="card"><h2>Nearest traded tokens <span>the multiple learned from these</span></h2><table class="wf"><tr><th class="l">Token</th><th>TVL</th><th>Cap</th><th>Curve</th></tr>
-  ${near.map((q) => `<tr><td class="l">${esc(q.name)} <span class="dim">${esc(q.key)}</span></td><td class="n">${usd(q.tvl)}</td><td class="n">${usd(q.mcap)}</td><td class="n mute">${usd(q.fit)}</td></tr>`).join('')}</table>
-  <p class="note">Nearest by TVL, same category first. Cap is market cap; Curve is what the fitted curve says.</p></section></div>
-  <section class="card"><h2>Farm plan <span>${usd(b.scenario.deposit)} on ${esc(f.chain)}, ${pct(b.scenario.share, 0)} of the launch to depositors, ${b.scenario.months} months</span></h2>
-  <div class="tiles">${[['expected drop', usd(f.drop_usd)], ['fees', usd(f.fees_usd)], ['holding cost', usd(f.hold_usd)], ['expected loss', usd(f.risk_usd)], ['hands-on', f.hands_on_hours.toFixed(1) + ' h'], ['net / hour', signed(f.net_per_hour)], ['break-even odds', pct(f.breakeven_odds)]].map(([a, c]) => `<div><b>${c}</b><span>${a}</span></div>`).join('')}</div>
-  <ol class="steps">${r.farm_steps.map((s) => { const i = s.indexOf(': '), head = s.slice(0, i).split(' · '); return `<li><div><b>${esc(head[0])}</b> ${esc(s.slice(i + 2))}</div><div class="cost"><b>${esc(head[1])}</b>${head.slice(2).map(esc).join('<br>')}</div></li>`; }).join('')}</ol></section>`;
-  window.scrollTo(0, 0);
+function detail(b, slug) {
+  const r = b.rows.find(x => x.slug === slug), V = b.value, F = b.farm;
+  if (!r) { app.innerHTML = `<p class="note pad"><a href="${hash('board')}">← Board</a> · ${esc(slug)} is not a ranked protocol</p>`; return; }
+  const p = SNAP.protocols.find(x => x.slug === slug), f = r.farm, px = pct(r.peers_with_token_now), py = pct(r.peers_with_token_later), call = (c, t) => `<span class="call ${c}">${t}</span>`;
+  const parts = (l, t, what) => l.map(e => (e.key === 'base' ? what : t.table.find(x => x.key === e.key).label) + ' ×' + f2(e.factor)).join(' · ');
+  const line = (a, v, n) => `<tr><td class="l">${a}</td><td class="n">${v}</td><td class="l why">${n}</td></tr>`;
+  app.innerHTML = `<p class="crumbs"><a href="${hash('board')}">← Board${query() ? ' (filters kept)' : ''}</a></p>
+<section class="hero"><div><div class="eyebrow">#${r.rank} of ${b.rows.length} · ${r.category} · ${esc(r.lane_reason)} · ${p.chains.join(', ')}</div>
+<h2>${esc(r.name)} ${call(f.call, f.call + ' ' + signed(f.net_usd))} ${call(f.best.call, 'best ' + usd(f.best_deposit) + ': ' + f.best.call + ' ' + signed(f.best.net_usd))}</h2><div class="mute">no token on DefiLlama (<span class="mono">${r.slug}</span>), tracked since ${p.listed_at || 'an unreported date: age guessed'}</div></div>
+<div class="worth"><div class="eyebrow">Implied value</div><div class="big">${usd(r.implied_value_usd)}</div><div class="mono mute">${usd(r.launch_value_usd)} if launched × ${pct(r.launch_odds)} odds · P25–P75 ${rng(r.implied_p25_usd, r.implied_p75_usd)}</div><div class="mono mute">rank ${r.rank_band.join('–')} in ${b.boot} refits</div></div></section>
+<section class="card"><h2>How ${usd(r.implied_value_usd)} follows from the snapshot</h2><table class="wf">
+${line('TVL today', usd(p.tvl_usd), `DefiLlama ${b.as_of}: ${change(p.change_7d)} in 7 days${V.carry.used ? ', carried 4 weeks' : '; carrying it forward failed the held-out test'}`)}
+${line('Multiple ×' + r.multiple.toFixed(3), '', parts(r.value_factors, V, 'base') + ' (market cap per dollar of TVL)')}
+${line('If launched', usd(r.launch_value_usd), `${usd(r.tvl_carried_usd)} × ${r.multiple.toFixed(3)} · P25–P75 ${rng(r.launch_p25_usd, r.launch_p75_usd)}`)}
+${line('Odds ×' + pct(r.launch_odds), '', `${px} of peers record a token at ${mo(r.months_no_token)} months (${parts(r.odds_factors, b.odds, 'base odds')}), ${py} 12 months on: (${py} − ${px}) / (1 − ${px}) = ${pct(r.hazard)}${r.guard < 1 ? ' × ' + r.guard + (r.twin ? ' (traded sibling ' + esc(r.twin) + ')' : ' (inferred parent)') : ''}; ${r.peer_n} similar peers`)}
+${line('Implied value', usd(r.implied_value_usd), `${usd(r.launch_value_usd)} × ${pct(r.launch_odds)}; the band is the held-out multiple miss only`)}</table></section>
+<section class="card"><h2>Farm plan <span>${usd(b.scenario.deposit)} on ${f.chain}, ${p0(b.scenario.share)} of the launch to depositors, ${b.scenario.months} months, deposit capped at ${usd(f.cap_usd)}</span></h2>
+<div class="mix">${tbl('grid', ['<Net by deposit', ...F.shares.map(s => p0(s) + ' drop')], f.net_grid.map((n, i) => [usd(F.tiers[i]) + (F.tiers[i] === f.best_deposit ? ' best' : ''), ...n.map(x => `<span class="${x > 0 ? 'up' : 'mute'}">${signed(x)}</span>`)]))}<ul class="dates">${f.schedule.map(s => `<li><b>${s.date}</b> ${esc(s.what)}</li>`).join('')}</ul></div>
+<ol class="steps">${r.farm_steps.map(s => { const [n, ...h] = head(s); return `<li><b>${esc(n)}</b> <u>${esc(h.join(' · '))}</u> ${esc(s.slice(s.indexOf(': ') + 2))}</li>`; }).join('')}</ol></section>`;
+  app.scrollTop = 0;
 }
 
-// start: recompute, check against board.json, draw
-base = R.build(SNAP, null, PRICED);
-proof = checkBoard(base);
-window.addEventListener('hashchange', route);
+// start: paint board.json, then recompute here and check
+onhashchange = route;
 route();
+setTimeout(() => { base = R.build(SNAP, null, (priced ||= R.price(SNAP))); proof = check(base); route(); }, 30);
 })();

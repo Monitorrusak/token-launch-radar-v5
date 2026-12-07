@@ -3,18 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Launch Radar: pre-token protocols priced from the snapshot, every farm costed</title>
+<title>Launch Radar: pre-token protocols, priced and costed</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- ../data.js (main.ts) holds RADAR_SNAPSHOT and RADAR_BOARD (board.json). build() in model.js runs in Node for the file and here
-  for the page; checkBoard() compares the two. price() = carried TVL x a fitted multiple x odds; costFarm() writes the ten steps. -->
 <header class="top">
-  <a class="brand" href="#/"><span class="mark" aria-hidden="true"></span>Launch Radar</a>
-  <p class="tag">Every DefiLlama protocol that records no token and is not set aside by a listed rule, ranked by what its launch would be worth from its own TVL, 7-day growth and months without a token; each farm costed in dollars and hours.</p>
-  <p class="meta" id="meta"></p>
+  <a class="brand" href="#/"><span class="mark"></span>Launch Radar</a>
+  <div><h1 id="hl"></h1><p class="intro">An implied value is this entry's own claim from TVL, 7-day growth and months recorded without a token; the odds are an age-based weight. Neither predicts whether or when any token is issued.</p></div>
+  <p class="intro" id="meta"></p>
 </header>
-<main id="app" aria-busy="true"><p class="note">Recomputing the board from the snapshot&hellip;</p></main>
+<main id="app" aria-busy="true"><p class="note">Recomputing&hellip;</p></main>
 <script src="../data.js"></script>
 <script src="core.js"></script>
 <script src="ledger.js"></script>
