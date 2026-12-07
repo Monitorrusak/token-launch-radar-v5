@@ -1,8 +1,8 @@
-# token-launch-radar-v4
+# token-launch-radar-v5
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/Monitorrusak/token-launch-radar-v4/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/Monitorrusak/token-launch-radar-v4/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/Monitorrusak/token-launch-radar-v5/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/Monitorrusak/token-launch-radar-v5/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
 **Launch Radar** reads DefiLlama's sealed snapshot and accounts for all 758 protocols exactly once: 198 that record no token are ranked, 416 whose token already trades are the price comparables (grouped by ticker into 96 priced tokens), and 144 are set aside by a stated rule and listed with their reasons (bridges, liquid staking and restaking, exchange products, versioned and wrapped names). All 40 watchlist protocols are on the board.
 
