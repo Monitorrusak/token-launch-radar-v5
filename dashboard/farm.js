@@ -6,11 +6,11 @@ const FARM_RISK = { tvl: [[1e8, 0.003], [2e7, 0.006], [0, 0.012]], young: [6, 0.
 const GAS = { Ethereum: 4, Bitcoin: 2.5, Tron: 1.2, Avalanche: 0.1, Binance: 0.08 };   // $ a transaction, house estimate; $0.03 elsewhere
 const FARM_PAID = new Set('Ethereum,Solana,Arbitrum,Optimism,Base,Avalanche,Polygon,Binance,Tron,TON,Sui,Aptos,Near,Bitcoin,Stellar,Sei,Hyperliquid L1'.split(','));   // exchanges pay USDC out here (assumed)
 const FARM_KINDS = [   // category, action, transactions, minutes, yearly holding cost and its cause, failure mode, 1 if idle while it waits
-  [/^Lending/, "supply USDC to {n}'s biggest market, borrow 30% against it (health factor over 2.5)", 3, 25, .003, 'borrow cost over the yield', 'oracle bad debt'],
+  [/^Lending/, "supply USDC to {n}'s biggest market, borrow 30% against it (health factor over 2.5)", 3, 25, .003, 'borrow spread', 'oracle bad debt'],
   [/CDP/, "lock collateral in {n}, mint under 40% of the limit, save the stablecoin in its pool, repay at exit", 4, 30, .003, 'stability fees', 'a depeg'],
   [/Dex|Liquidity Man|Launchpad/, "add liquidity to {n}'s deepest stable pair, swap through it twice", 3, 20, .005, 'slippage and impermanent loss', 'a pool exploit'],
-  [/Derivatives|Options|Prediction|OTC/, 'post USDC margin on {n}, place two small orders a week in its deepest market at 2x or less', 3, 25, .005, 'trading fees', 'liquidation or an oracle failure', 1],
-  [/RWA|CeDeFi/, "finish {n}'s KYC, subscribe the minimum to its flagship fund", 2, 45, .002, 'fund fees over the T-bill', 'an issuer or redemption gate'],
+  [/Derivatives|Options|Prediction|OTC/, 'post USDC margin on {n}, place two small orders a week in its deepest market at 2x or less', 3, 25, .005, 'trading fees', 'liquidation or oracle failure', 1],
+  [/RWA|CeDeFi/, "finish {n}'s KYC, subscribe the minimum to its flagship fund", 2, 45, .002, 'fund fees', 'an issuer or redemption gate'],
   [/taking|Collateral M|Governance|Insurance|BTC/, 'deposit the accepted asset into {n}, delegate it to one active operator', 2, 20, .002, 'operator fees', 'slashing or an unbonding queue'],
   [/^Chain$|Privacy|Payments|Card|Cross Chain/, 'fund a {n} wallet (bridge in if needed), use five of its apps or payment rails once each', 5, 35, .005, 'bridge fees', 'a bridge exploit or frozen account', 1],
   [/Curator|Allocator/, "put USDC in the largest vault {n} curates; skip it if one market is over 40%", 2, 20, .002, 'curator fees', 'bad debt in a lent market'],
