@@ -27,7 +27,7 @@ function oddsRefit(O, resample) { const fit = fitOdds(resample(O.pop), O.run.kep
 
 const oddsRow = (r, { O }) => { const a = monthsLog(r.peer), same = O.pop.filter((f) => f.category === r.peer.category && Math.abs(monthsLog(f) - a) < 0.6 && f.tvl !== r.peer.tvl);
   return { launch_odds: round(r.odds, 4), hazard: round(r.hazard, 4), guard: r.guard, peers_with_token_now: round(r.now, 3), peers_with_token_later: round(r.later, 3),
-    peer_rate: round(mean(same.map((f) => f.y)), 3), peer_n: same.length, thin: [r.peer.months, r.p.change_7d].includes(null), odds_factors: factorParts(O.fit, r.peer) }; };
+    peer_rate: round(mean(same.map((f) => f.y)), 3), peer_n: same.length, odds_factors: factorParts(O.fit, r.peer) }; };
 function oddsSection({ O }) {
   const R = O.run, F = R.final, table = R.table;
   return { kept: valueKeys(R), table, brier_cv: round(F.cv, 4), brier_wf: round(F.wf, 4), base_cv: table[0].cv, base_wf: table[0].wf, auc_cv: round(oddsAuc(F.misses), 3), auc_wf: round(oddsAuc(F.wfMisses), 3), placebo: table.at(-1),

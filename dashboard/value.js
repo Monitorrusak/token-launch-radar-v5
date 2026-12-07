@@ -1,12 +1,12 @@
-/* Value model: log(market cap / TVL) of traded families. miss = exp(mean |ln(market cap / fit)|), held out two ways (cv, wf).
-   A term stays only if both misses fall by more than the best of PLACEBOS hashed noise columns. The 4-week TVL carry is the brief's growth input:
-   it stays if both misses fall at all, and its row shows the noise bar it did not clear. */
+/* Value model: log(market cap / TVL) of traded families; miss = exp(mean |ln(market cap / fit)|), held out two ways (cv, wf).
+   A term stays only if both misses fall by more than the best of PLACEBOS hashed noise columns; the 4-week TVL carry
+   (the brief's growth input) stays if both fall at all. */
 'use strict';
 
-const PLACEBOS = 20;  // noise columns a gain must beat, on both tests
+const PLACEBOS = 20;
 
 const monthsLog = (f) => Math.log1p(f.months ?? UNDATED_MONTHS);
-const COMMON_TERMS = {  // the terms odds.js shares
+const COMMON_TERMS = {
   size: { key: 'size', label: 'Size curve (log TVL)', columns: (f) => [Math.log(f.tvl) - Math.log(1e8)] },
   category: { key: 'category', label: 'Category (ridge)', byCategory: true },
   growth: { key: 'growth', label: '7-day TVL growth', columns: (f) => [clamp(f.growth, -30, 30) / 10] },
@@ -27,30 +27,29 @@ const valueMiss = (fit, f) => valueTarget(f) - dot(fit.d.row(f), fit.b);
 const valueGain = (a, b) => [a.cv - b.cv, a.wf - b.wf];
 const valueX = (x) => round(Math.exp(x), 3), valueKeys = (run) => run.kept.map((t) => t.key);
 
-/** Forward selection in a fixed order, then the carry; a gain must also beat the best of PLACEBOS noise columns. */
+/** Forward selection in a fixed order, then the carry. */
 function valueChoose(fams, cats) {
   let n = 0, kept = [], nz = null;
-  const test = (t, f = fams) => (n++, heldOut(f, f.length, (tr) => fitValue(tr, t, cats), valueMiss, Math.abs)), flat = test([]), verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(Math.exp(t.cv), 4), wf: round(Math.exp(t.wf), 4) });
-  const table = [verdict('flat', null, true, flat)]; let now = flat;
+  const test = (t, f = fams) => (n++, heldOut(f, f.length, (tr) => fitValue(tr, t, cats), valueMiss, Math.abs)), flat = test([]);
+  const table = [termVerdict('flat', null, true, flat, Math.exp)]; let now = flat;
   const noise = () => { if (!nz) { const g = Array.from({ length: PLACEBOS }, (_, j) => valueGain(now, test([...kept, valueNoise(j)]))); nz = [0, 1].map((i) => Math.max(...g.map((x) => x[i]))); } return nz; };
-  const step = (key, label, trial, plain) => { const gain = valueGain(now, trial), ok = gain[0] > 0 && gain[1] > 0 && (plain || (gain[0] > noise()[0] && gain[1] > noise()[1]));
-    table.push({ ...verdict(key, label, ok, trial), gain: gain.map(valueX), noise: nz?.map(valueX) }); return ok; };
+  const step = (key, label, trial, plain) => { const gain = valueGain(now, trial), ok = gain.every((g) => g > 0) && (plain || gain.every((g, i) => g > noise()[i]));
+    table.push({ ...termVerdict(key, label, ok, trial, Math.exp), gain: gain.map(valueX), noise: nz?.map(valueX) }); return ok; };
   for (const t of [...VALUE_TERMS, valueNoise(-1)]) { const trial = test([...kept, t]); if (step(t.key, t.label, trial)) { kept = [...kept, t]; now = trial; nz = null; } }
   const carryRun = test(kept, fams.map(valueCarried));
   return { kept, table, final: now, flat, carryRun, useCarry: step('carry', '4-week TVL carry', carryRun, true), trials: () => n };
 }
-/** One whole choice for a set of families: terms, carry, final fit; miss(f) scores any family out of sample. */
+/** One whole choice: terms, carry, final fit. */
 function valueSelect(fams, cats) {
-  const run = valueChoose(fams, cats), carry = run.useCarry ? valueCarried : (f) => f, training = fams.map(carry), fit = fitValue(training, run.kept, cats);
-  return { run, fit, carry, training, test: run.useCarry ? run.carryRun : run.final, miss: (f) => valueMiss(fit, carry(f)) };
+  const run = valueChoose(fams, cats), carry = run.useCarry ? valueCarried : (f) => f, training = fams.map(carry);
+  return { run, fit: fitValue(training, run.kept, cats), carry, training, test: run.useCarry ? run.carryRun : run.final };
 }
 const valueScore = (m) => { const a = m.map(Math.abs), within = (x) => round(a.filter((v) => v <= Math.log(x)).length / a.length, 3);
-  return { miss: round(Math.exp(mean(a)), 3), median: round(Math.exp(quantile(a, 0.5)), 3), within2: within(2), within3: within(3) }; };
+  return { miss: valueX(mean(a)), median: valueX(quantile(a, 0.5)), within2: within(2), within3: within(3) }; };
 
-/** The model, its rank-band quantiles and the held-out scores. */
 function valueStage(comps) {
   const cats = [...new Set(comps.map((f) => f.category))].sort(), S = valueSelect(comps, cats), T = S.test, R = S.run, band = (a, b) => [a, b].map((q) => quantile(T.misses, q));
-  const inside = (b) => T.wfMisses.filter((m) => m >= b[0] && m <= b[1]).length / T.wfMisses.length;  // cv bands, checked on wf misses
+  const inside = ([lo, hi]) => T.wfMisses.filter((m) => m >= lo && m <= hi).length / T.wfMisses.length;  // cv bands, checked on wf misses
   const tv = S.training.map((f) => f.tvl);
   const report = { in_band80: round(inside(band(0.1, 0.9)), 3), trials: R.trials(), dropped: [],
     scores: { model_cv: valueScore(T.misses), flat_cv: valueScore(R.flat.misses), model_wf: valueScore(T.wfMisses), flat_wf: valueScore(R.flat.wfMisses) } };
@@ -60,10 +59,10 @@ function valueRefit(V, resample) { const vf = fitValue(resample(V.training), V.r
 function valuePrice(V, peer) { const g = V.carry(peer); return { tvl4w: g.tvl, g, multiple: Math.exp(dot(V.fit.d.row(g), V.fit.b)) }; }
 
 const valueRow = (r, { V }) => {
-  const at = (q, odds) => Math.max(1, Math.round(r.launchValue * Math.exp(q) * odds)), span = V.span;
+  const [lo, hi] = V.missQ, [min, max] = V.span, at = (q, odds = 1) => Math.max(1, Math.round(r.launchValue * Math.exp(q) * odds));
   return { tvl_carried_usd: Math.round(r.tvl4w), multiple: round(r.multiple, 4), launch_value_usd: Math.round(r.launchValue),
-    launch_p25_usd: at(V.missQ[0], 1), launch_p75_usd: at(V.missQ[1], 1), implied_p25_usd: at(V.missQ[0], r.odds), implied_p75_usd: at(V.missQ[1], r.odds),
-    extrapolated: r.tvl4w < span[0] || r.tvl4w > span[1], value_factors: factorParts(V.fit, r.g) };
+    launch_p25_usd: at(lo), launch_p75_usd: at(hi), implied_p25_usd: at(lo, r.odds), implied_p75_usd: at(hi, r.odds),
+    extrapolated: r.tvl4w < min || r.tvl4w > max, value_factors: factorParts(V.fit, r.g) };
 };
 function valueSection({ V }) {
   const R = V.run, rep = V.report, S = rep.scores, F = V.fit, table = R.table;

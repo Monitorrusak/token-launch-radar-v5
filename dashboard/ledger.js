@@ -18,23 +18,21 @@ const tickerOf = (p) => p.symbol || p.gecko_id, tvlOf = (ps) => sum(ps.map((p) =
 const firstWord = (name) => name.toLowerCase().match(/[a-z0-9]+/)?.[0] ?? '';
 /** Protocols sharing a ticker are one token: TVL adds, the market cap is the token's. */
 function groupTradedTokens(snap) {
-  const families = [], bySymbol = Map.groupBy(snap.protocols.filter(hasToken), tickerOf);
-  for (const [key, all] of [...bySymbol].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  const bySymbol = Map.groupBy(snap.protocols.filter(hasToken), tickerOf);
+  return [...bySymbol].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([key, all]) => {
     const members = all.filter((p) => !SET_ASIDE.includes(p.category));   // bridge, staking and exchange products add no TVL
-    if (!members.length) continue;
+    if (!members.length) return [];
     const lead = members.reduce((a, p) => (p.tvl_usd > a.tvl_usd ? p : a)), withChange = members.filter((p) => p.change_7d !== null);
-    families.push({ key, name: lead.name, category: lead.category || 'Other', members: members.length, tvl: tvlOf(members), mcap: Math.max(0, ...all.map((p) => p.mcap_usd || 0)),
+    return { key, name: lead.name, category: lead.category || 'Other', members: members.length, tvl: tvlOf(members), mcap: Math.max(0, ...all.map((p) => p.mcap_usd || 0)),
       growth: withChange.length ? sum(withChange.map((p) => p.change_7d * p.tvl_usd)) / tvlOf(withChange) : 0, months: monthsSince(members.map((p) => p.listed_at).filter(Boolean).sort()[0], snap.as_of),
-      chains: new Set(members.flatMap((p) => p.chains)).size, leadWord: firstWord(lead.name) });
-  }
-  return families;
+      chains: new Set(members.flatMap((p) => p.chains)).size, leadWord: firstWord(lead.name) };
+  });
 }
 
 const asPeer = (p, asOf) => ({ tvl: p.tvl_usd, growth: p.change_7d ?? 0, months: monthsSince(p.listed_at, asOf), chains: Math.max(1, p.chains.length), category: p.category || 'Other', members: 1 });
 
-const ledgerGap = (p) => [!p.listed_at && `undated, taken as ${UNDATED_MONTHS} months old`, p.change_7d === null && 'no 7-day change, taken as 0'].filter(Boolean);
 const ledgerRow = (r, run) => ({ slug: r.p.slug, name: r.p.name, category: r.p.category || 'Other', chains: r.p.chains, tvl_usd: r.p.tvl_usd, change_7d: r.p.change_7d,
-  months_no_token: r.peer.months, watchlist: run.watch.has(r.p.slug), parented: r.parent, twin: r.twin?.key ?? null, thin: ledgerGap(r.p).length > 0 });
+  months_no_token: r.peer.months, watchlist: run.watch.has(r.p.slug), parented: r.parent, twin: r.twin?.key ?? null, thin: [r.peer.months, r.p.change_7d].includes(null) });
 function ledgerSection(run, snap) {
   const B = run.buckets, n = snap.protocols.length, setAside = B.setAside.map((p) => ({ slug: p.slug, name: p.name, category: p.category || 'Other', tvl_usd: p.tvl_usd, reason: setAsideReason(p) })).sort((a, b) => b.tvl_usd - a.tvl_usd);
   const parts = B.ranked.length + B.traded.length + setAside.length;
