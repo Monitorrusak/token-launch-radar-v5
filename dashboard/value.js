@@ -11,7 +11,7 @@ const COMMON_TERMS = {  // the terms odds.js shares
 };
 const VALUE_TERMS = [
   COMMON_TERMS.size, COMMON_TERMS.category, COMMON_TERMS.growth,
-  { key: 'age', label: 'Months tracked', columns: (f) => [Math.log1p(f.months === null ? UNDATED_MONTHS : f.months)] },
+  { key: 'age', label: 'Months tracked', columns: (f) => [Math.log1p(f.months ?? UNDATED_MONTHS)] },
   { key: 'chains', label: 'Chain count', columns: (f) => [Math.log(Math.max(1, f.chains))] },
   { key: 'breadth', label: 'Products per token', columns: (f) => [Math.log(f.members)] },
 ];
@@ -19,14 +19,14 @@ const VALUE_TERMS = [
 const valueNoise = (salt) => ({ key: 'noise', label: 'Placebo (hashed key)', columns: (f) => [seeded([...(f.key || '')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), salt))() - 0.5] });
 const valueTarget = (f) => Math.log(f.mcap) - Math.log(f.tvl);
 const fitValue = (items, terms, cats) => { const d = designFor(terms, cats); return { d, b: fitHuberRidge(items.map(d.row), items.map(valueTarget), d.penalty) }; };
-const carryFactor = (growth) => (1 + (clamp(growth, -25, 25) / 100) * 0.5) ** 4;  // TVL carried 4 weeks at half its 7-day pace
+const carryFactor = (growth) => (1 + (clamp(growth, -25, 25) / 100) * 0.5) ** 4;  // 4 weeks at half the 7-day pace
 const valueCarried = (f) => ({ ...f, tvl: f.tvl * carryFactor(f.growth) });
 const valueMiss = (fit, f) => valueTarget(f) - dot(fit.d.row(f), fit.b);
 const valueGain = (a, b) => [a.cv - b.cv, a.wf - b.wf];
 const valueX = (x) => round(Math.exp(x), 3), valueKeys = (run) => run.kept.map((t) => t.key);
 
 const testValueTerms = (fams, terms, cats) => heldOut(fams, fams.length, (tr) => fitValue(tr, terms, cats), valueMiss, Math.abs);
-/** Forward selection in a fixed order, then the carry; a gain counts only if it beats the best of PLACEBOS noise columns added to the kept terms. */
+/** Forward selection in a fixed order, then the carry; a gain must also beat the best of PLACEBOS noise columns. */
 function valueChoose(fams, cats) {
   let n = 0, kept = [], nz = null;
   const test = (t, f = fams) => (n++, testValueTerms(f, t, cats)), flat = test([]), table = [{ key: 'flat', kept: true, cv: flat.cv, wf: flat.wf }]; let now = flat;
@@ -45,10 +45,10 @@ function valueSelect(fams, cats) {
 const valueScore = (m) => { const a = m.map(Math.abs), within = (x) => round(a.filter((v) => v <= Math.log(x)).length / a.length, 3);
   return { miss: round(Math.exp(mean(a)), 3), median: round(Math.exp(quantile(a, 0.5)), 3), within2: within(2), within3: within(3) }; };
 
-/** The model, its bands, and two controls run through valueSelect: shuffled targets; terms chosen on the oldest 70%, the newest 30% scored once. */
+/** The model, its bands and two controls: shuffled targets; terms chosen on the oldest 70%, the newest 30% scored once. */
 function valueStage(comps) {
   const cats = [...new Set(comps.map((f) => f.category))].sort(), S = valueSelect(comps, cats), T = S.test, R = S.run, band = (a, b) => [a, b].map((q) => quantile(T.misses, q));
-  const inside = (b) => T.wfMisses.filter((m) => m >= b[0] && m <= b[1]).length / T.wfMisses.length;  // bands from cv misses, checked on wf misses
+  const inside = (b) => T.wfMisses.filter((m) => m >= b[0] && m <= b[1]).length / T.wfMisses.length;  // cv bands, checked on wf misses
   const rand = seeded(20261207), shuffled = comps.map((f) => [rand(), valueTarget(f)]).sort((a, b) => a[0] - b[0]);
   const shuf = valueSelect(comps.map((f, i) => ({ ...f, mcap: f.tvl * Math.exp(shuffled[i][1]) })), cats);
   const old = [...comps].sort((a, b) => (b.months ?? 1e9) - (a.months ?? 1e9)), cut = Math.floor(old.length * 0.7), H = valueSelect(old.slice(0, cut), cats), FH = fitValue(old.slice(0, cut), [], cats);
@@ -60,7 +60,7 @@ function valueStage(comps) {
   return { ...S, cats, missQ: band(0.25, 0.75), inBand: inside(band(0.25, 0.75)), comps };
 }
 function valueRefit(V, resample) { const vf = fitValue(resample(V.training), V.run.kept, V.cats); return (r) => Math.exp(dot(vf.d.row(r.g), vf.b)); }
-/** The row's price: TVL four weeks on and the multiple of the fit. */
+/** A row's price: its carried TVL and the fit's multiple. */
 function valuePrice(V, p, peer) { const tvl4w = V.useCarry ? p.tvl_usd * carryFactor(peer.growth) : p.tvl_usd, g = { ...peer, tvl: tvl4w }; return { tvl4w, g, multiple: Math.exp(dot(V.fit.d.row(g), V.fit.b)) }; }
 
 const valueRow = (r, { V }) => {
