@@ -70,19 +70,17 @@ function designFor(terms, categories) {
   return { penalty, spans, row: (f) => [1, ...terms.flatMap((t) => (t.byCategory ? categories.map((c) => +(f.category === c)) : t.columns(f)))] };
 }
 
-/** Walk-forward folds: oldest listings first; train on the past, test the next block. */
-function walkForwardFolds(items) {
-  const age = (i) => items[i].months ?? 1e9, order = items.map((_, i) => i).sort((a, b) => age(b) - age(a));  // stable: ties keep input order
-  const n = order.length, start = Math.floor(n * 0.4), step = Math.ceil((n - start) / 3), folds = [];
-  for (let s = start; s < n; s += step) folds.push({ train: order.slice(0, s), test: order.slice(s, s + step) });
-  return folds;
-}
-const everyKth = (n, k) => Array.from({ length: k }, (_, f) => { const ids = [...Array(n).keys()];
-  return { train: ids.filter((i) => i % k !== f), test: ids.filter((i) => i % k === f) }; });
-function heldOut(items, folds, fit, miss, loss) {
-  const misses = [];
-  for (const { train, test } of folds) { const m = fit(train.map((i) => items[i])); for (const i of test) misses.push(miss(m, items[i])); }
-  return { loss: mean(misses.map(loss)), misses };
+/** Held out twice: k-fold (cv; k = n is leave-one-out) and walk-forward (wf: oldest listings first, train on the past, test the next block). */
+function heldOut(items, k, fit, miss, loss) {
+  const n = items.length, ids = [...Array(n).keys()], age = (i) => items[i].months ?? 1e9, oldest = ids.slice().sort((a, b) => age(b) - age(a));
+  const start = Math.floor(n * 0.4), step = Math.ceil((n - start) / 3), kFold = [], forward = [];
+  for (let f = 0; f < k; f++) kFold.push({ train: ids.filter((i) => i % k !== f), test: ids.filter((i) => i % k === f) });
+  for (let s = start; s < n; s += step) forward.push({ train: oldest.slice(0, s), test: oldest.slice(s, s + step) });
+  const go = (folds) => { const misses = [];
+    for (const { train, test } of folds) { const m = fit(train.map((i) => items[i])); for (const i of test) misses.push(miss(m, items[i])); }
+    return { loss: mean(misses.map(loss)), misses }; };
+  const cv = go(kFold), wf = go(forward);
+  return { cv: cv.loss, wf: wf.loss, misses: cv.misses, wfMisses: wf.misses };
 }
 
 /** Forward selection in a fixed order: a term stays only if both held-out misses fall; every verdict is kept. */

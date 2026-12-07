@@ -14,10 +14,7 @@ const fitOdds = (items, terms, cats) => { const d = designFor(terms, cats); retu
 const oddsP = (m, f) => sigmoid(dot(m.d.row(f), m.b));
 
 // held-out Brier; the predictions [p, y] are kept for AUC and bins
-function oddsTest(pop, terms, cats) {
-  const go = (folds) => heldOut(pop, folds, (tr) => fitOdds(tr, terms, cats), (m, f) => [oddsP(m, f), f.y], (e) => (e[0] - e[1]) ** 2), a = go(everyKth(pop.length, 10)), b = go(walkForwardFolds(pop));
-  return { cv: a.loss, wf: b.loss, cvP: a.misses, wfP: b.misses };
-}
+const oddsTest = (pop, terms, cats) => heldOut(pop, 10, (tr) => fitOdds(tr, terms, cats), (m, f) => [oddsP(m, f), f.y], (e) => (e[0] - e[1]) ** 2);
 // AUC and five equal bins: [mean predicted, share seen, n]
 function oddsProof(P) {
   const s = [...P].sort((a, b) => a[0] - b[0]), n = sum(s.map((e) => e[1]));
@@ -39,7 +36,7 @@ const oddsRow = (r, { O }) => { const a = oddsAge(r.peer), same = O.pop.filter((
   return { launch_odds: round(r.odds, 4), hazard: round(r.hazard, 4), guard: r.guard, peers_with_token_now: round(r.now, 3), peers_with_token_later: round(r.later, 3),
     peer_rate: round(mean(same.map((f) => f.y)), 3), peer_n: same.length, thin: [r.peer.months, r.p.change_7d].includes(null), odds_factors: factorParts(O.fit, r.peer) }; };
 function oddsSection({ O }) {
-  const R = O.run, F = R.final, flat = R.table[0], table = termTable(R, (x) => x), A = oddsProof(F.cvP), W = oddsProof(F.wfP);
+  const R = O.run, F = R.final, flat = R.table[0], table = termTable(R, (x) => x), A = oddsProof(F.misses), W = oddsProof(F.wfMisses);
   const curve = Object.fromEntries([3, 6, 12, 24, 36].map((m) => [m, round(quantile(O.pop.filter((f) => !f.y).map((p) => oddsAt(O.fit, { ...p, months: m }).hazard), 0.5), 4)]));
   return { kept: R.kept.map((t) => t.key), table, brier_cv: round(F.cv, 4), brier_wf: round(F.wf, 4), base_cv: round(flat.cv, 4), base_wf: round(flat.wf, 4), auc_cv: round(A.auc, 3), auc_wf: round(W.auc, 3),
     calibration: A.bins, placebo: table.at(-1), age_curve: curve, age_monotone: Object.values(curve).every((v, i, a) => !i || v < a[i - 1]),

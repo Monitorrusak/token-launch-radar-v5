@@ -22,10 +22,7 @@ const valueMiss = (fit, f) => valueTarget(f) - dot(fit.d.row(f), fit.b);
 const valueGain = (a, b) => [a.cv - b.cv, a.wf - b.wf];
 const valueX = (x) => round(Math.exp(x), 3), valueKeys = (run) => run.kept.map((t) => t.key);
 
-function testValueTerms(fams, terms, cats) {
-  const fit = (tr) => fitValue(tr, terms, cats), go = (folds) => heldOut(fams, folds, fit, valueMiss, Math.abs), loo = go(everyKth(fams.length, fams.length)), wf = go(walkForwardFolds(fams));
-  return { cv: loo.loss, wf: wf.loss, misses: loo.misses, wfMisses: wf.misses };
-}
+const testValueTerms = (fams, terms, cats) => heldOut(fams, fams.length, (tr) => fitValue(tr, terms, cats), valueMiss, Math.abs);
 /** Forward selection in a fixed order, then the carry; a gain counts only if it beats the best of PLACEBOS noise columns added to the kept terms. */
 function valueChoose(fams, cats) {
   let n = 0, kept = [], nz = null;
