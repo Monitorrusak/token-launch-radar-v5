@@ -1,7 +1,7 @@
 /* Launch radar core: assumptions, small maths, ridge fits, held-out tests and the term chooser (all scripts share one scope). */
 'use strict';
 
-const SCENARIO = { deposit: 10000, share: 0.1, months: 12, billRate: 0.04 };  // stated assumptions, printed by the page
+const SCENARIO = { deposit: 10000, share: 0.1, months: 12, billRate: 0.04 };  // stated assumptions
 const UNDATED_MONTHS = 24;
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
