@@ -79,14 +79,14 @@ function heldOut(items, k, fit, miss, loss) {
   return { cv: cv.loss, wf: wf.loss, misses: cv.misses, wfMisses: wf.misses };
 }
 
-/** Forward selection in a fixed order: a term stays only if both held-out misses fall; every verdict is kept. */
+/** Forward selection in a fixed order: a term stays only if both held-out misses fall; every verdict goes in the table. */
 function chooseTerms(candidates, test) {
-  const kept = [], table = [];
+  const kept = [], verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(t.cv, 4), wf: round(t.wf, 4) });
   let now = test([]);
-  table.push({ key: 'flat', kept: true, cv: now.cv, wf: now.wf });
+  const table = [verdict('flat', null, true, now)];
   for (const t of candidates) {
     const trial = test([...kept, t]), ok = trial.cv < now.cv && trial.wf < now.wf;
-    table.push({ key: t.key, label: t.label, kept: ok, cv: trial.cv, wf: trial.wf });
+    table.push(verdict(t.key, t.label, ok, trial));
     if (ok) { kept.push(t); now = trial; }
   }
   return { kept, table, final: now };
@@ -95,6 +95,5 @@ function chooseTerms(candidates, test) {
 /** A row's prediction as multiplying factors: the intercept and each term's share. */
 const factorParts = (fit, f) => { const x = fit.d.row(f), { b } = fit, factor = (key, v) => ({ key, factor: round(Math.exp(v), 4) });
   return [factor('base', b[0]), ...fit.d.spans.map(({ key, from, to }) => factor(key, sum(x.slice(from, to).map((c, i) => c * b[from + i]))))]; };
-const termTable = (run, x) => run.table.map(({ key, label, kept, cv, wf }) => ({ key, label: label || null, kept, cv: round(x(cv), 4), wf: round(x(wf), 4) }));
 /** mulberry32: a seeded stream, so every run draws the same numbers. */
 const seeded = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

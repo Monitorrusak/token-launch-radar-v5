@@ -29,10 +29,11 @@ const testValueTerms = (fams, terms, cats) => heldOut(fams, fams.length, (tr) =>
 /** Forward selection in a fixed order, then the carry; a gain must also beat the best of PLACEBOS noise columns. */
 function valueChoose(fams, cats) {
   let n = 0, kept = [], nz = null;
-  const test = (t, f = fams) => (n++, testValueTerms(f, t, cats)), flat = test([]), table = [{ key: 'flat', kept: true, cv: flat.cv, wf: flat.wf }]; let now = flat;
+  const test = (t, f = fams) => (n++, testValueTerms(f, t, cats)), flat = test([]), verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(Math.exp(t.cv), 4), wf: round(Math.exp(t.wf), 4) });
+  const table = [verdict('flat', null, true, flat)]; let now = flat;
   const noise = () => { if (!nz) { const g = Array.from({ length: PLACEBOS }, (_, j) => valueGain(now, test([...kept, valueNoise(j)]))); nz = [0, 1].map((i) => Math.max(...g.map((x) => x[i]))); } return nz; };
   const step = (key, label, trial) => { const gain = valueGain(now, trial), ok = gain[0] > 0 && gain[1] > 0 && gain[0] > noise()[0] && gain[1] > noise()[1];
-    table.push({ key, label, kept: ok, cv: trial.cv, wf: trial.wf, gain, noise: nz }); return ok; };
+    table.push({ ...verdict(key, label, ok, trial), gain: gain.map(valueX), noise: nz?.map(valueX) }); return ok; };
   for (const t of [...VALUE_TERMS, valueNoise(-1)]) { const trial = test([...kept, t]); if (step(t.key, t.label, trial)) { kept = [...kept, t]; now = trial; nz = null; } }
   const carryRun = test(kept, fams.map(valueCarried));
   return { kept, table, final: now, flat, carryRun, useCarry: step('carry', '4-week TVL carry', carryRun), trials: () => n };
@@ -70,7 +71,7 @@ const valueRow = (r, { V }) => {
     extrapolated: r.tvl4w < span[0] || r.tvl4w > span[1], value_factors: factorParts(V.fit, r.g) };
 };
 function valueSection({ V }) {
-  const R = V.run, { span, shuffled, ...rep } = R.report, S = rep.scores, F = V.fit, table = termTable(R, Math.exp).map((t, i) => ({ ...t, gain: R.table[i].gain?.map(valueX), noise: R.table[i].noise?.map(valueX) }));
+  const R = V.run, { span, shuffled, ...rep } = R.report, S = rep.scores, F = V.fit, table = R.table;
   return { kept: valueKeys(R), families: V.comps.length, table, miss_cv: S.model_cv.miss, flat_cv: S.flat_cv.miss, miss_wf: S.model_wf.miss, flat_wf: S.flat_wf.miss, in_band: round(V.inBand, 3), ...rep,
     size_power: R.kept[0]?.key === 'size' ? round(1 + F.b[1], 3) : 1, placebo: { draws: PLACEBOS, noise: table.find((t) => t.key === 'noise'), shuffled },
     carry: { used: V.useCarry, cv: valueX(R.carryRun.cv), wf: valueX(R.carryRun.wf), without_cv: valueX(R.final.cv), without_wf: valueX(R.final.wf) },
