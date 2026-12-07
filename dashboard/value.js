@@ -47,18 +47,13 @@ function valueSelect(fams, cats) {
 const valueScore = (m) => { const a = m.map(Math.abs), within = (x) => round(a.filter((v) => v <= Math.log(x)).length / a.length, 3);
   return { miss: round(Math.exp(mean(a)), 3), median: round(Math.exp(quantile(a, 0.5)), 3), within2: within(2), within3: within(3) }; };
 
-/** The model, its bands and two controls: shuffled targets; terms chosen on the oldest 70%, the newest 30% scored once. */
+/** The model, its rank-band quantiles and the held-out scores. */
 function valueStage(comps) {
   const cats = [...new Set(comps.map((f) => f.category))].sort(), S = valueSelect(comps, cats), T = S.test, R = S.run, band = (a, b) => [a, b].map((q) => quantile(T.misses, q));
   const inside = (b) => T.wfMisses.filter((m) => m >= b[0] && m <= b[1]).length / T.wfMisses.length;  // cv bands, checked on wf misses
-  const rand = seeded(20261207), shuffled = comps.map((f) => [rand(), valueTarget(f)]).sort((a, b) => a[0] - b[0]);
-  const shuf = valueSelect(comps.map((f, i) => ({ ...f, mcap: f.tvl * Math.exp(shuffled[i][1]) })), cats);
-  const old = [...comps].sort((a, b) => (b.months ?? 1e9) - (a.months ?? 1e9)), cut = Math.floor(old.length * 0.7), train = old.slice(0, cut), H = valueSelect(train, cats), FH = fitValue(train, [], cats);
-  const newest = old.slice(cut), tv = S.training.map((f) => f.tvl);
-  const report = { in_band80: round(inside(band(0.1, 0.9)), 3), trials: R.trials() + shuf.run.trials() + H.run.trials(), dropped: [],
-    scores: { model_cv: valueScore(T.misses), flat_cv: valueScore(R.flat.misses), model_wf: valueScore(T.wfMisses), flat_wf: valueScore(R.flat.wfMisses) },
-    holdout: { fit_n: cut, kept: valueKeys(H.run), model: valueScore(newest.map(H.miss)), flat: valueScore(newest.map((f) => valueMiss(FH, f))) },
-    shuffled: { cv: valueX(shuf.test.cv), wf: valueX(shuf.test.wf), kept: valueKeys(shuf.run), flat_cv: valueX(shuf.run.flat.cv), flat_wf: valueX(shuf.run.flat.wf) } };
+  const tv = S.training.map((f) => f.tvl);
+  const report = { in_band80: round(inside(band(0.1, 0.9)), 3), trials: R.trials(), dropped: [],
+    scores: { model_cv: valueScore(T.misses), flat_cv: valueScore(R.flat.misses), model_wf: valueScore(T.wfMisses), flat_wf: valueScore(R.flat.wfMisses) } };
   return { ...S, cats, comps, report, span: [Math.min(...tv), Math.max(...tv)], missQ: band(0.25, 0.75), inBand: inside(band(0.25, 0.75)) };
 }
 function valueRefit(V, resample) { const vf = fitValue(resample(V.training), V.run.kept, V.cats); return (r) => Math.exp(dot(vf.d.row(r.g), vf.b)); }
@@ -71,9 +66,9 @@ const valueRow = (r, { V }) => {
     extrapolated: r.tvl4w < span[0] || r.tvl4w > span[1], value_factors: factorParts(V.fit, r.g) };
 };
 function valueSection({ V }) {
-  const R = V.run, { shuffled, ...rep } = V.report, S = rep.scores, F = V.fit, table = R.table;
+  const R = V.run, rep = V.report, S = rep.scores, F = V.fit, table = R.table;
   return { kept: valueKeys(R), families: V.comps.length, table, miss_cv: S.model_cv.miss, flat_cv: S.flat_cv.miss, miss_wf: S.model_wf.miss, flat_wf: S.flat_wf.miss, in_band: round(V.inBand, 3), ...rep,
-    size_power: R.kept[0]?.key === 'size' ? round(1 + F.b[1], 3) : 1, placebo: { draws: PLACEBOS, noise: table.find((t) => t.key === 'noise'), shuffled },
+    size_power: R.kept[0]?.key === 'size' ? round(1 + F.b[1], 3) : 1, placebo: { draws: PLACEBOS, noise: table.find((t) => t.key === 'noise') },
     carry: { used: R.useCarry, cv: valueX(R.carryRun.cv), wf: valueX(R.carryRun.wf), without_cv: valueX(R.final.cv), without_wf: valueX(R.final.wf) },
     peers: V.comps.map(({ key, name, category, tvl, mcap, months }, i) => { const g = V.training[i]; return { key, name, category, tvl, mcap, months, fit: Math.round(g.tvl * Math.exp(dot(F.d.row(g), F.b))) }; }) };
 }
