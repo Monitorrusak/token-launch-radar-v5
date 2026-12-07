@@ -1,18 +1,21 @@
-/* Value model: log(market cap / TVL) of traded families. miss = exp(mean |ln(market cap / fit)|), held out leave-one-out (cv) and walk-forward (wf).
+/* Value model: log(market cap / TVL) of traded families. miss = exp(mean |ln(market cap / fit)|), held out two ways (cv, wf).
    A term or the 4-week TVL carry stays only if both misses fall by more than the best of PLACEBOS hashed noise columns. */
 'use strict';
 
 const PLACEBOS = 20;  // noise columns a gain must beat, on both tests
 
+const COMMON_TERMS = {  // the terms odds.js shares
+  size: { key: 'size', label: 'Size curve (log TVL)', columns: (f) => [Math.log(f.tvl) - Math.log(1e8)] },
+  category: { key: 'category', label: 'Category (ridge)', byCategory: true },
+  growth: { key: 'growth', label: '7-day TVL growth', columns: (f) => [clamp(f.growth, -30, 30) / 10] },
+};
 const VALUE_TERMS = [
-  { key: 'size', label: 'Size curve (log TVL)', columns: (f) => [logTvl(f)] },
-  { key: 'category', label: 'Category (ridge)', byCategory: true },
-  { key: 'growth', label: '7-day TVL growth', columns: (f) => [momentum(f)] },
+  COMMON_TERMS.size, COMMON_TERMS.category, COMMON_TERMS.growth,
   { key: 'age', label: 'Months tracked', columns: (f) => [Math.log1p(f.months === null ? UNDATED_MONTHS : f.months)] },
   { key: 'chains', label: 'Chain count', columns: (f) => [Math.log(Math.max(1, f.chains))] },
   { key: 'breadth', label: 'Products per token', columns: (f) => [Math.log(f.members)] },
 ];
-// Placebo: a column hashed from the family key (FNV-1a into mulberry32): no randomness.
+// Placebo column: the family key hashed (FNV-1a) into a seeded stream.
 const valueNoise = (salt) => ({ key: 'noise', label: 'Placebo (hashed key)', columns: (f) => [seeded([...(f.key || '')].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), salt))() - 0.5] });
 const valueTarget = (f) => Math.log(f.mcap) - Math.log(f.tvl);
 const fitValue = (items, terms, cats) => { const d = designFor(terms, cats); return { d, b: fitHuberRidge(items.map(d.row), items.map(valueTarget), d.penalty) }; };
@@ -56,7 +59,6 @@ function valueStage(comps) {
     shuffled: { cv: valueX(shuf.test.cv), wf: valueX(shuf.test.wf), kept: valueKeys(shuf.run), flat_cv: valueX(shuf.run.flat.cv), flat_wf: valueX(shuf.run.flat.wf) } };
   return { ...S, cats, missQ: band(0.25, 0.75), inBand: inside(band(0.25, 0.75)), comps };
 }
-/** A refit on resampled families: the multiple it gives a priced row. */
 function valueRefit(V, resample) { const vf = fitValue(resample(V.training), V.run.kept, V.cats); return (r) => Math.exp(dot(vf.d.row(r.g), vf.b)); }
 /** The row's price: TVL four weeks on and the multiple of the fit. */
 function valuePrice(V, p, peer) { const tvl4w = V.useCarry ? p.tvl_usd * carryFactor(peer.growth) : p.tvl_usd, g = { ...peer, tvl: tvl4w }; return { tvl4w, g, multiple: Math.exp(dot(V.fit.d.row(g), V.fit.b)) }; }

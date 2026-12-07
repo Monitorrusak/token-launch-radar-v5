@@ -5,9 +5,9 @@ const oddsAge = (f) => Math.log1p(f.months ?? UNDATED_MONTHS);
 
 const ODDS_TERMS = [
   { key: 'age', label: 'Months with no token', columns: (f) => [oddsAge(f), +(f.months === null)] },
-  { key: 'size', label: 'TVL tier (log)', columns: (f) => [logTvl(f)] },
-  { key: 'category', label: 'Category (ridge)', byCategory: true },
-  { key: 'growth', label: '7-day TVL growth', columns: (f) => [momentum(f)] },
+  { ...COMMON_TERMS.size, label: 'TVL tier (log)' },
+  COMMON_TERMS.category,
+  COMMON_TERMS.growth,
 ];
 const ODDS_NOISE = { key: 'placebo', label: 'Placebo (noise)', columns: (f) => [seeded(f.tvl)() - 0.5] };  // must be rejected
 const fitOdds = (items, terms, cats) => { const d = designFor(terms, cats); return { d, b: fitRidgeLogit(items.map(d.row), items.map((f) => f.y), d.penalty) }; };
