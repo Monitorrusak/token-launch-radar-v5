@@ -4,6 +4,7 @@
 
 const PLACEBOS = 20;  // noise columns a gain must beat, on both tests
 
+const monthsLog = (f) => Math.log1p(f.months ?? UNDATED_MONTHS);
 const COMMON_TERMS = {  // the terms odds.js shares
   size: { key: 'size', label: 'Size curve (log TVL)', columns: (f) => [Math.log(f.tvl) - Math.log(1e8)] },
   category: { key: 'category', label: 'Category (ridge)', byCategory: true },
@@ -11,7 +12,7 @@ const COMMON_TERMS = {  // the terms odds.js shares
 };
 const VALUE_TERMS = [
   ...Object.values(COMMON_TERMS),
-  { key: 'age', label: 'Months tracked', columns: (f) => [Math.log1p(f.months ?? UNDATED_MONTHS)] },
+  { key: 'age', label: 'Months tracked', columns: (f) => [monthsLog(f)] },
   { key: 'chains', label: 'Chain count', columns: (f) => [Math.log(Math.max(1, f.chains))] },
   { key: 'breadth', label: 'Products per token', columns: (f) => [Math.log(f.members)] },
 ];

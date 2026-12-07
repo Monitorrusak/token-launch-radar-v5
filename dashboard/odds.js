@@ -1,19 +1,16 @@
-/* The launch odds: traded families (y = 1) against ranked protocols (y = 0). */
+/* The launch odds: traded families (y = 1) against ranked protocols (y = 0); a placebo noise term must be rejected. */
 'use strict';
 
-const oddsAge = (f) => Math.log1p(f.months ?? UNDATED_MONTHS);
-
 const ODDS_TERMS = [
-  { key: 'age', label: 'Months with no token', columns: (f) => [oddsAge(f), +(f.months === null)] },
+  { key: 'age', label: 'Months with no token', columns: (f) => [monthsLog(f), +(f.months === null)] },
   { ...COMMON_TERMS.size, label: 'TVL tier (log)' },
-  COMMON_TERMS.category,
-  COMMON_TERMS.growth,
+  COMMON_TERMS.category, COMMON_TERMS.growth,
 ];
-const ODDS_NOISE = { key: 'placebo', label: 'Placebo (noise)', columns: (f) => [seeded(f.tvl)() - 0.5] };  // must be rejected
+const ODDS_NOISE = { key: 'placebo', label: 'Placebo (noise)', columns: (f) => [seeded(f.tvl)() - 0.5] };
 const fitOdds = (items, terms, cats) => { const d = designFor(terms, cats); return { d, b: fitRidgeLogit(items.map(d.row), items.map((f) => f.y), d.penalty) }; };
 const oddsP = (m, f) => sigmoid(dot(m.d.row(f), m.b));
 
-// held-out Brier; the predictions [p, y] are kept for AUC and bins
+// held-out Brier; predictions [p, y] kept for AUC and bins
 const oddsTest = (pop, terms, cats) => heldOut(pop, 10, (tr) => fitOdds(tr, terms, cats), (m, f) => [oddsP(m, f), f.y], (e) => (e[0] - e[1]) ** 2);
 // AUC and five equal bins: [mean predicted, share seen, n]
 function oddsProof(P) {
@@ -32,13 +29,13 @@ function oddsStage(pop) {
 }
 function oddsRefit(O, resample) { const fit = fitOdds(resample(O.pop), O.run.kept, O.cats); return (peer) => oddsAt(fit, peer).hazard; }
 
-const oddsRow = (r, { O }) => { const a = oddsAge(r.peer), same = O.pop.filter((f) => f.category === r.peer.category && Math.abs(oddsAge(f) - a) < 0.6 && f.tvl !== r.peer.tvl);
+const oddsRow = (r, { O }) => { const a = monthsLog(r.peer), same = O.pop.filter((f) => f.category === r.peer.category && Math.abs(monthsLog(f) - a) < 0.6 && f.tvl !== r.peer.tvl);
   return { launch_odds: round(r.odds, 4), hazard: round(r.hazard, 4), guard: r.guard, peers_with_token_now: round(r.now, 3), peers_with_token_later: round(r.later, 3),
     peer_rate: round(mean(same.map((f) => f.y)), 3), peer_n: same.length, thin: [r.peer.months, r.p.change_7d].includes(null), odds_factors: factorParts(O.fit, r.peer) }; };
 function oddsSection({ O }) {
   const R = O.run, F = R.final, table = R.table, A = oddsProof(F.misses), W = oddsProof(F.wfMisses);
   const curve = Object.fromEntries([3, 6, 12, 24, 36].map((m) => [m, round(quantile(O.pop.filter((f) => !f.y).map((p) => oddsAt(O.fit, { ...p, months: m }).hazard), 0.5), 4)]));
-  return { kept: R.kept.map((t) => t.key), table, brier_cv: round(F.cv, 4), brier_wf: round(F.wf, 4), base_cv: table[0].cv, base_wf: table[0].wf, auc_cv: round(A.auc, 3), auc_wf: round(W.auc, 3),
+  return { kept: valueKeys(R), table, brier_cv: round(F.cv, 4), brier_wf: round(F.wf, 4), base_cv: table[0].cv, base_wf: table[0].wf, auc_cv: round(A.auc, 3), auc_wf: round(W.auc, 3),
     calibration: A.bins, placebo: table.at(-1), age_curve: curve, age_monotone: Object.values(curve).every((v, i, a) => !i || v < a[i - 1]),
     peers: O.pop.length, scores: 'Held-out Brier and AUC (0.5 = base rate) score "has a token now"; the 12-month odds derive from it.' };
 }
