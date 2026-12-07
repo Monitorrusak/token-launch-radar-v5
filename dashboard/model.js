@@ -9,7 +9,7 @@ function price(snap) {
   const pop = [...fams.map((f) => ({ ...f, y: 1 })), ...buckets.ranked.map((p) => ({ ...asPeer(p, snap.as_of), y: 0 }))], O = oddsStage(pop);
   const sibling = new Map(fams.filter((f) => f.leadWord.length >= 4).map((f) => [f.leadWord, f])), parented = new Set(buckets.parented);
   const rows = buckets.ranked.map((p) => {
-    const peer = asPeer(p, snap.as_of), { tvl4w, g, multiple } = valuePrice(V, p, peer), { now, later, hazard } = oddsAt(O.fit, peer);
+    const peer = asPeer(p, snap.as_of), { tvl4w, g, multiple } = valuePrice(V, peer), { now, later, hazard } = oddsAt(O.fit, peer);
     const twin = sibling.get(firstWord(p.name)) || null, guard = twin || parented.has(p) ? GUARD : 1, launchValue = tvl4w * multiple;
     return { p, peer, g, tvl4w, multiple, launchValue, now, later, hazard, guard, twin, parent: parented.has(p), odds: hazard * guard, implied: launchValue * hazard * guard };
   }).sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : 1));

@@ -10,7 +10,7 @@ const COMMON_TERMS = {  // the terms odds.js shares
   growth: { key: 'growth', label: '7-day TVL growth', columns: (f) => [clamp(f.growth, -30, 30) / 10] },
 };
 const VALUE_TERMS = [
-  COMMON_TERMS.size, COMMON_TERMS.category, COMMON_TERMS.growth,
+  ...Object.values(COMMON_TERMS),
   { key: 'age', label: 'Months tracked', columns: (f) => [Math.log1p(f.months ?? UNDATED_MONTHS)] },
   { key: 'chains', label: 'Chain count', columns: (f) => [Math.log(Math.max(1, f.chains))] },
   { key: 'breadth', label: 'Products per token', columns: (f) => [Math.log(f.members)] },
@@ -40,8 +40,8 @@ function valueChoose(fams, cats) {
 }
 /** One whole choice for a set of families: terms, carry, final fit; miss(f) scores any family out of sample. */
 function valueSelect(fams, cats) {
-  const run = valueChoose(fams, cats), { useCarry } = run, training = useCarry ? fams.map(valueCarried) : fams, fit = fitValue(training, run.kept, cats);
-  return { run, fit, test: useCarry ? run.carryRun : run.final, useCarry, training, miss: (f) => valueMiss(fit, useCarry ? valueCarried(f) : f) };
+  const run = valueChoose(fams, cats), carry = run.useCarry ? valueCarried : (f) => f, training = fams.map(carry), fit = fitValue(training, run.kept, cats);
+  return { run, fit, carry, training, test: run.useCarry ? run.carryRun : run.final, miss: (f) => valueMiss(fit, carry(f)) };
 }
 const valueScore = (m) => { const a = m.map(Math.abs), within = (x) => round(a.filter((v) => v <= Math.log(x)).length / a.length, 3);
   return { miss: round(Math.exp(mean(a)), 3), median: round(Math.exp(quantile(a, 0.5)), 3), within2: within(2), within3: within(3) }; };
@@ -52,28 +52,28 @@ function valueStage(comps) {
   const inside = (b) => T.wfMisses.filter((m) => m >= b[0] && m <= b[1]).length / T.wfMisses.length;  // cv bands, checked on wf misses
   const rand = seeded(20261207), shuffled = comps.map((f) => [rand(), valueTarget(f)]).sort((a, b) => a[0] - b[0]);
   const shuf = valueSelect(comps.map((f, i) => ({ ...f, mcap: f.tvl * Math.exp(shuffled[i][1]) })), cats);
-  const old = [...comps].sort((a, b) => (b.months ?? 1e9) - (a.months ?? 1e9)), cut = Math.floor(old.length * 0.7), H = valueSelect(old.slice(0, cut), cats), FH = fitValue(old.slice(0, cut), [], cats);
+  const old = [...comps].sort((a, b) => (b.months ?? 1e9) - (a.months ?? 1e9)), cut = Math.floor(old.length * 0.7), train = old.slice(0, cut), H = valueSelect(train, cats), FH = fitValue(train, [], cats);
   const newest = old.slice(cut), tv = S.training.map((f) => f.tvl);
-  R.report = { span: [Math.min(...tv), Math.max(...tv)], in_band80: round(inside(band(0.1, 0.9)), 3), trials: R.trials() + shuf.run.trials() + H.run.trials(), dropped: [],
+  const report = { in_band80: round(inside(band(0.1, 0.9)), 3), trials: R.trials() + shuf.run.trials() + H.run.trials(), dropped: [],
     scores: { model_cv: valueScore(T.misses), flat_cv: valueScore(R.flat.misses), model_wf: valueScore(T.wfMisses), flat_wf: valueScore(R.flat.wfMisses) },
     holdout: { fit_n: cut, kept: valueKeys(H.run), model: valueScore(newest.map(H.miss)), flat: valueScore(newest.map((f) => valueMiss(FH, f))) },
     shuffled: { cv: valueX(shuf.test.cv), wf: valueX(shuf.test.wf), kept: valueKeys(shuf.run), flat_cv: valueX(shuf.run.flat.cv), flat_wf: valueX(shuf.run.flat.wf) } };
-  return { ...S, cats, missQ: band(0.25, 0.75), inBand: inside(band(0.25, 0.75)), comps };
+  return { ...S, cats, comps, report, span: [Math.min(...tv), Math.max(...tv)], missQ: band(0.25, 0.75), inBand: inside(band(0.25, 0.75)) };
 }
 function valueRefit(V, resample) { const vf = fitValue(resample(V.training), V.run.kept, V.cats); return (r) => Math.exp(dot(vf.d.row(r.g), vf.b)); }
 /** A row's price: its carried TVL and the fit's multiple. */
-function valuePrice(V, p, peer) { const tvl4w = V.useCarry ? p.tvl_usd * carryFactor(peer.growth) : p.tvl_usd, g = { ...peer, tvl: tvl4w }; return { tvl4w, g, multiple: Math.exp(dot(V.fit.d.row(g), V.fit.b)) }; }
+function valuePrice(V, peer) { const g = V.carry(peer); return { tvl4w: g.tvl, g, multiple: Math.exp(dot(V.fit.d.row(g), V.fit.b)) }; }
 
 const valueRow = (r, { V }) => {
-  const at = (q, odds) => Math.max(1, Math.round(r.launchValue * Math.exp(q) * odds)), span = V.run.report.span;
+  const at = (q, odds) => Math.max(1, Math.round(r.launchValue * Math.exp(q) * odds)), span = V.span;
   return { tvl_carried_usd: Math.round(r.tvl4w), multiple: round(r.multiple, 4), launch_value_usd: Math.round(r.launchValue),
     launch_p25_usd: at(V.missQ[0], 1), launch_p75_usd: at(V.missQ[1], 1), implied_p25_usd: at(V.missQ[0], r.odds), implied_p75_usd: at(V.missQ[1], r.odds),
     extrapolated: r.tvl4w < span[0] || r.tvl4w > span[1], value_factors: factorParts(V.fit, r.g) };
 };
 function valueSection({ V }) {
-  const R = V.run, { span, shuffled, ...rep } = R.report, S = rep.scores, F = V.fit, table = R.table;
+  const R = V.run, { shuffled, ...rep } = V.report, S = rep.scores, F = V.fit, table = R.table;
   return { kept: valueKeys(R), families: V.comps.length, table, miss_cv: S.model_cv.miss, flat_cv: S.flat_cv.miss, miss_wf: S.model_wf.miss, flat_wf: S.flat_wf.miss, in_band: round(V.inBand, 3), ...rep,
     size_power: R.kept[0]?.key === 'size' ? round(1 + F.b[1], 3) : 1, placebo: { draws: PLACEBOS, noise: table.find((t) => t.key === 'noise'), shuffled },
-    carry: { used: V.useCarry, cv: valueX(R.carryRun.cv), wf: valueX(R.carryRun.wf), without_cv: valueX(R.final.cv), without_wf: valueX(R.final.wf) },
+    carry: { used: R.useCarry, cv: valueX(R.carryRun.cv), wf: valueX(R.carryRun.wf), without_cv: valueX(R.final.cv), without_wf: valueX(R.final.wf) },
     peers: V.comps.map(({ key, name, category, tvl, mcap, months }, i) => { const g = V.training[i]; return { key, name, category, tvl, mcap, months, fit: Math.round(g.tvl * Math.exp(dot(F.d.row(g), F.b))) }; }) };
 }

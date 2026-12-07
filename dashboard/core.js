@@ -18,13 +18,12 @@ function usd(n) {
 }
 
 function solveLinear(A, b) {
-  const n = b.length, M = A.map((row, i) => [...row, b[i]]);
+  const n = b.length, M = A.map((row, i) => [...row, b[i]]), x = Array(n).fill(0);
   for (let c = 0; c < n; c++) {
     let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
     [M[c], M[p]] = [M[p], M[c]];
     for (let r = c + 1; r < n; r++) { const f = M[r][c] / (M[c][c] || 1e-12); for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
   }
-  const x = Array(n).fill(0);
   for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / (M[r][r] || 1e-12); }
   return x;
 }
@@ -45,7 +44,6 @@ function fitHuberRidge(X, y, penalty) {
   }
   return b;
 }
-/** Ridge logistic regression, eight Newton steps. */
 function fitRidgeLogit(X, y, penalty) {
   let b = penalty.map(() => 0);
   for (let step = 0; step < 8; step++) {
@@ -56,14 +54,14 @@ function fitRidgeLogit(X, y, penalty) {
 }
 
 /** Intercept, term columns (penalty 0.01), one ridge column per category (penalty 4). */
-function designFor(terms, categories) {
+function designFor(terms, cats) {
   const penalty = [0], spans = [], probe = { tvl: 1e8, growth: 0, months: 0, chains: 1, members: 1 };
   for (const t of terms) {
     const from = penalty.length;
-    penalty.push(...(t.byCategory ? categories.map(() => 4) : t.columns(probe).map(() => 0.01)));
+    penalty.push(...(t.byCategory ? cats.map(() => 4) : t.columns(probe).map(() => 0.01)));
     spans.push({ key: t.key, from, to: penalty.length });
   }
-  return { penalty, spans, row: (f) => [1, ...terms.flatMap((t) => (t.byCategory ? categories.map((c) => +(f.category === c)) : t.columns(f)))] };
+  return { penalty, spans, row: (f) => [1, ...terms.flatMap((t) => (t.byCategory ? cats.map((c) => +(f.category === c)) : t.columns(f)))] };
 }
 
 /** Held out twice: k-fold (cv; k = n is leave-one-out) and walk-forward (wf: oldest first, train on the past, test the next block). */
@@ -80,11 +78,11 @@ function heldOut(items, k, fit, miss, loss) {
 }
 
 /** Forward selection in a fixed order: a term stays only if both held-out misses fall; every verdict goes in the table. */
-function chooseTerms(candidates, test) {
+function chooseTerms(terms, test) {
   const kept = [], verdict = (key, label, ok, t) => ({ key, label, kept: ok, cv: round(t.cv, 4), wf: round(t.wf, 4) });
   let now = test([]);
   const table = [verdict('flat', null, true, now)];
-  for (const t of candidates) {
+  for (const t of terms) {
     const trial = test([...kept, t]), ok = trial.cv < now.cv && trial.wf < now.wf;
     table.push(verdict(t.key, t.label, ok, trial));
     if (ok) { kept.push(t); now = trial; }
